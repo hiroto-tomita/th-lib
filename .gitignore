@@ -1,0 +1,16 @@
+# ビルド生成物
+build/
+build-*/
+
+# 実行時出力
+*.log
+
+# Qt Creator のローカル設定
+.qtcreator/
+CMakeLists.txt.user*
+
+# OS / エディタ
+Thumbs.db
+Desktop.ini
+*.swp
+*~
