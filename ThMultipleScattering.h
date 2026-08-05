@@ -178,25 +178,31 @@ public:
         return h;
     }
 
-    //! 下降漸化式 (Miller法) による球Bessel j_l。l > xの領域でも安定。
-    //! th_besselの上昇漸化式はl > xで不安定なため、自己検証 (並進恒等式) 用。
-    static VecR SphBesselDownward(int lmax, double x)
-    {
-        VecR out(lmax + 1);
-        if(x < 1e-12){
-            out.setZero(); out(0) = 1.0;
-            return out;
-        }
-        const int M = lmax + 25 + static_cast<int>(x);
-        double jp = 0.0, jc = 1e-30;
-        for(int l = M; l >= 0; --l){
-            const double jm = (2.0*l + 3.0)/x*jc - jp;
-            jp = jc; jc = jm;
-            if(l <= lmax) out(l) = jm;
-        }
-        out *= (std::sin(x)/x) / out(0);
-        return out;
-    }
+    // [2026-08-05] SphBesselDownward を削除した。
+    // th_bessel.h の sf_sph_bessel が l >= x で下降漸化式 (Miller法) を使うように
+    // なったため、本関数の存在理由 (th_bessel の上昇漸化式が l > x で不安定) が
+    // 消えた。呼び出し元は ThBessel::sf_sph_bessel へ移行済みである。
+    // 本関数は double 精度、再スケール無し、規格化に j_0 のみを使っており、
+    // x が pi の整数倍近傍で j_0 が 0 に近づくと比が悪条件になる欠点があった。
+    // [ORIG] //! 下降漸化式 (Miller法) による球Bessel j_l。l > xの領域でも安定。
+    // [ORIG] //! th_besselの上昇漸化式はl > xで不安定なため、自己検証 (並進恒等式) 用。
+    // [ORIG] static VecR SphBesselDownward(int lmax, double x)
+    // [ORIG] {
+    // [ORIG]     VecR out(lmax + 1);
+    // [ORIG]     if(x < 1e-12){
+    // [ORIG]         out.setZero(); out(0) = 1.0;
+    // [ORIG]         return out;
+    // [ORIG]     }
+    // [ORIG]     const int M = lmax + 25 + static_cast<int>(x);
+    // [ORIG]     double jp = 0.0, jc = 1e-30;
+    // [ORIG]     for(int l = M; l >= 0; --l){
+    // [ORIG]         const double jm = (2.0*l + 3.0)/x*jc - jp;
+    // [ORIG]         jp = jc; jc = jm;
+    // [ORIG]         if(l <= lmax) out(l) = jm;
+    // [ORIG]     }
+    // [ORIG]     out *= (std::sin(x)/x) / out(0);
+    // [ORIG]     return out;
+    // [ORIG] }
 
     /*!
      * \brief 複素球面調和関数テーブル。
