@@ -38,38 +38,6 @@
  * 両者は k 倍だけ異なり、混同すると位相シフトが k 倍ずれる。
  * ThElectronScattering.h の tan(delta_l) の式に k が陽に現れているのは
  * この連鎖律の分である。
- *
- * =========================================================
- *  [ORIG] 命名規則の変更 (S1)
- * =========================================================
- * 特殊関数とその微分形の関数名をスネークケースへ統一した。
- * 実装本体は変更していない。変更したのは識別子と、それに伴う
- * 例外メッセージおよびコメントのみである。
- *
- *   [ORIG] Bessel              -> sf_bessel
- *   [ORIG] Neumann             -> sf_neumann
- *   [ORIG] BesselHalfInt       -> sf_bessel_half_int
- *   [ORIG] NeumannHalfInt      -> sf_neumann_half_int
- *   [ORIG] SphBessel           -> sf_sph_bessel
- *   [ORIG] SphNeumann          -> sf_sph_neumann
- *   [ORIG] SphBesselDerivative -> sf_sph_bessel_deriv
- *
- * private な補助関数も同じ規則に揃えた。
- *
- *   [ORIG] _SphBesselSmallX     -> _sph_bessel_small_x
- *   [ORIG] _SphBesselRecurrence -> _sph_bessel_recurrence
- *   [ORIG] _BesselJ0Series      -> _bessel_j0_series
- *   [ORIG] _BesselJ1Series      -> _bessel_j1_series
- *   [ORIG] _NeumannY0Series     -> _neumann_y0_series
- *   [ORIG] _NeumannY1Series     -> _neumann_y1_series
- *   [ORIG] _BesselPQ            -> _bessel_pq
- *   [ORIG] _BesselAsymp         -> _bessel_asymp
- *   [ORIG] _NeumannAsymp        -> _neumann_asymp
- *
- * 旧名は非推奨の転送エイリアスとしてファイル末尾に残してある。
- * 既存の呼び出し元 (ThElectronScattering.h, ThMultipleScattering.h,
- * ThRadialWaveFunc.h, MSPEA/mspea_ms.h, Photoionization/dlg_Bessel_*)
- * を編集せずに済ませるためであり、新規のコードでは新名を使うこと。
  */
 
 class ThBessel
@@ -82,22 +50,28 @@ public:
     /*!
      * \brief Bessel functions of the first kind
      *
-     * x <  bessel_series_limit のとき級数展開
-     * x >= bessel_series_limit のとき漸近展開 + 上昇漸化式を使用
+     * J_0, J_1 は x < bessel_series_limit のとき級数展開、
+     * x >= bessel_series_limit のとき漸近展開で評価する。
+     * そこから先は n と x で経路を分ける。
      *
-     * raising relation: J_{n+1} = (2n/x) J_n - J_{n-1} (x>nで安定)
-     * 本実装は n <= 10 程度の用途を想定
+     *   n >= x   : 下降漸化式 (Miller 法)
+     *   それ以外 : 上昇漸化式 J_{n+1} = (2n/x) J_n - J_{n-1}
+     *
+     * 上昇漸化式が安定なのは x > n の領域に限られる。J_n は3項漸化式の
+     * minimal solution であり、n > x では dominant solution である Y_n の
+     * 混入で破綻する。たとえば x = 0.01 、n = 6 では符号まで失われる。
      *
      * \param n: degree (integer)
      * \param x: argument (x >= 0)
      * \return J_n(x)
      */
-    //! [ORIG] static long double Bessel(int n, long double x)
     static long double sf_bessel(int n, long double x)
     {
         if(n<0) return ( (-n % 2 == 0) ? 1.0L : -1.0L ) * sf_bessel(-n,x);
         if(x<0.0L) throw std::invalid_argument("ThBessel::sf_bessel: x < 0");
         if(x==0.0L) return (n==0) ? 1.0L : 0.0L;
+        // n = 0, 1 は級数か漸近展開で直接得るため対象外。
+        if(n>=2 && (long double)n >= x) return _bessel_downward(n,x);
         long double J_0, J_1;
         if(x < bessel_series_limit){
             J_0 = _bessel_j0_series(x);
@@ -245,8 +219,22 @@ public:
     /*!
      * \brief Bessel functions of the first kind
      *
-     * x <  small_x_threshold のとき Taylor 展開を使用して桁落ちを防ぐ。
-     * x >= small_x_threshold のとき j_0, j_1 から上昇漸化式を使用する。
+     * 3つの経路を x と l で使い分ける。
+     *
+     *   x <  small_x_threshold : Taylor 展開 (桁落ち回避)
+     *   l >= x                 : 下降漸化式 (Miller 法)
+     *   それ以外               : j_0, j_1 からの上昇漸化式
+     *
+     * j_l は3項漸化式の minimal solution であるため、上昇漸化式は l > x の
+     * 領域で dominant solution である y_l の混入により破綻する。
+     * 混入は l が1つ上がるごとに増幅され、たとえば x = 0.2 では l = 6 で
+     * 相対誤差 1.7e-2、l = 10 で 4.3e+13 に達する (符号も失われる)。
+     * この領域では下降漸化式を使う。下降方向では minimal solution が
+     * 相対的に増大するため、初期値の誤差が減衰して自動的に正しい解へ収束する。
+     *
+     * [2026-08-05] 切替の追加以前は l >= x でも上昇漸化式を使っていた。
+     * 本変更により当該領域の返り値は変化する (誤った値から正しい値へ)。
+     *
      * \param l: degree   (l >= 0)
      * \param x: argument (x >= 0)
      * \return j_l(x)
@@ -257,6 +245,8 @@ public:
         if(l<0) throw std::invalid_argument("ThBessel::sf_sph_bessel: l < 0");
         if(x<0.0L) throw std::invalid_argument("ThBessel::sf_sph_bessel: x < 0");
         if(x<small_x_threshold) return _sph_bessel_small_x(l,x);
+        // [2026-08-05] l >= x は上昇漸化式が不安定な領域。Miller 法へ回す。
+        if((long double)l >= x) return _sph_bessel_downward(l,x);
         return _sph_bessel_recurrence(l,x);
     }
 
@@ -523,6 +513,102 @@ private:
             j1 = jl;
         }
         return jl;
+    }
+
+    /*!
+     * \brief [2026-08-05] 下降漸化式 (Miller 法) による j_l(x)。l >= x で使う。
+     *
+     * j_{n-1}(x) = (2n+1)/x * j_n(x) - j_{n+1}(x)
+     *
+     * 十分高い次数 lstart から j_{lstart+1} = 0, j_{lstart} = 任意の微小値
+     * として下降させる。下降方向では minimal solution である j が相対的に
+     * 増大するため、初期値に含まれる y 成分は減衰し、真の j に比例した
+     * 数列へ収束する。最後に既知の j_0 または j_1 で規格化して絶対値を定める。
+     *
+     * 規格化には j_0 = sin(x)/x と j_1 = sin(x)/x^2 - cos(x)/x のうち
+     * 絶対値の大きい方を使う。x が pi の整数倍の近傍では j_0 が0に近づき、
+     * 比が悪条件になるためである。スケールは全体に掛かるだけなので、
+     * 計算途中の値の大小で選んでよい。
+     *
+     * 開始次数は l + 25 + sqrt(40 l) + x とした。下降のたびに y 成分が
+     * およそ (2n+1)/x 倍で減衰するため、この余裕があれば long double の
+     * 精度では初期値の影響が完全に消える。
+     */
+    static long double _sph_bessel_downward(int l, long double x)
+    {
+        const int lstart = l + 25
+                         + (int)std::sqrt(40.0*(double)(l>0?l:1))
+                         + (int)x;
+        long double jnp1 = 0.0L;        // j_{n+1}
+        long double jn   = 1.0e-280L;   // j_n  (n = lstart, スケールは任意)
+        long double jl   = 0.0L;        // 目的の j_l (スケール込み)
+        long double j0s  = 0.0L;        // j_0 (スケール込み)
+        long double j1s  = 0.0L;        // j_1 (スケール込み)
+        if(lstart == l) jl = jn;        // 到達しない想定だが念のため
+        for(int n = lstart; n >= 1; --n){
+            const long double jnm1 = (2.0L*(long double)n + 1.0L)/x*jn - jnp1;
+            jnp1 = jn;
+            jn   = jnm1;                // ここで jn = j_{n-1}
+            if(n-1 == l) jl  = jn;
+            if(n-1 == 1) j1s = jn;
+            if(n-1 == 0) j0s = jn;
+            //オーバーフロー回避のための再スケール (比には影響しない)
+            if(std::fabs(jn) > 1.0e250L){
+                jn *= 1.0e-250L;  jnp1 *= 1.0e-250L;
+                jl *= 1.0e-250L;  j1s  *= 1.0e-250L;  j0s *= 1.0e-250L;
+            }
+        }
+        const long double j0t = std::sin(x)/x;
+        const long double j1t = std::sin(x)/(x*x) - std::cos(x)/x;
+        long double scale;
+        if(std::fabs(j0s) >= std::fabs(j1s)) scale = j0t / j0s;
+        else                                 scale = j1t / j1s;
+        return jl * scale;
+    }
+
+    /*!
+     * \brief [2026-08-05] 下降漸化式 (Miller 法) による J_n(x)。n >= x で使う。
+     *
+     * J_{n-1}(x) = (2n/x) J_n(x) - J_{n+1}(x)
+     *
+     * 球Bessel関数と同じ理由で、上昇漸化式は n > x で破綻する。
+     * 規格化には既存の J_0, J_1 の評価経路 (級数または漸近展開) のうち
+     * 絶対値の大きい方を使う。
+     */
+    static long double _bessel_downward(int n, long double x)
+    {
+        const int nstart = n + 25
+                         + (int)std::sqrt(40.0*(double)(n>0?n:1))
+                         + (int)x;
+        long double Jnp1 = 0.0L;
+        long double Jn   = 1.0e-280L;
+        long double Jt   = 0.0L;
+        long double J0s  = 0.0L;
+        long double J1s  = 0.0L;
+        for(int k = nstart; k >= 1; --k){
+            const long double Jnm1 = (2.0L*(long double)k/x)*Jn - Jnp1;
+            Jnp1 = Jn;
+            Jn   = Jnm1;
+            if(k-1 == n) Jt  = Jn;
+            if(k-1 == 1) J1s = Jn;
+            if(k-1 == 0) J0s = Jn;
+            if(std::fabs(Jn) > 1.0e250L){
+                Jn *= 1.0e-250L;  Jnp1 *= 1.0e-250L;
+                Jt *= 1.0e-250L;  J1s  *= 1.0e-250L;  J0s *= 1.0e-250L;
+            }
+        }
+        long double J0t, J1t;
+        if(x < bessel_series_limit){
+            J0t = _bessel_j0_series(x);
+            J1t = _bessel_j1_series(x);
+        }else{
+            J0t = _bessel_asymp(0,x);
+            J1t = _bessel_asymp(1,x);
+        }
+        long double scale;
+        if(std::fabs(J0s) >= std::fabs(J1s)) scale = J0t / J0s;
+        else                                 scale = J1t / J1s;
+        return Jt * scale;
     }
 
     //--------------------------------------------------------
