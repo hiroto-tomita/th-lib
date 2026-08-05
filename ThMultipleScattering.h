@@ -167,14 +167,22 @@ public:
     //! 球Hankel関数h_l^{(1)}(x) をl = 0..lmaxまで返す (ThBessel利用)。
     static VecC SphHankel1(int lmax, double x)
     {
+        // [2026-08-05] th_bessel.h の全次数一括インターフェイスへ移行。
+        // 次数ごとに漸化式を登り直していたため O(lmax^2) だったものが O(lmax) になる。
+        // 1回の掃引と1つの規格化で得た表なので、3項漸化式を厳密に満たす。
+        // [ORIG] VecC h(lmax + 1);
+        // [ORIG] for(int l = 0; l <= lmax; ++l){
+        // [ORIG]     const double j = static_cast<double>(ThBessel::sf_sph_bessel (l, (long double)x));
+        // [ORIG]     const double y = static_cast<double>(ThBessel::sf_sph_neumann(l, (long double)x));
+        // [ORIG]     h(l) = Cplx(j, y);
+        // [ORIG] }
         VecC h(lmax + 1);
-        for(int l = 0; l <= lmax; ++l){
-            // [ORIG] const double j = static_cast<double>(ThBessel::SphBessel (l, (long double)x));
-            const double j = static_cast<double>(ThBessel::sf_sph_bessel (l, (long double)x));
-            // [ORIG] const double y = static_cast<double>(ThBessel::SphNeumann(l, (long double)x));
-            const double y = static_cast<double>(ThBessel::sf_sph_neumann(l, (long double)x));
-            h(l) = Cplx(j, y);
-        }
+        std::vector<long double> jt, yt;
+        ThBessel::sf_sph_bessel (lmax, (long double)x, jt);
+        ThBessel::sf_sph_neumann(lmax, (long double)x, yt);
+        for(int l = 0; l <= lmax; ++l)
+            h(l) = Cplx(static_cast<double>(jt[(std::size_t)l]),
+                        static_cast<double>(yt[(std::size_t)l]));
         return h;
     }
 

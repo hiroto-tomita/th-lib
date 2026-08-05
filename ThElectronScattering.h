@@ -120,13 +120,22 @@ public:
 
         // 自由解への整合
         const long double ka  = kk * a;
-        // [ORIG] const long double jl  = ThBessel::SphBessel(l, ka);
-        const long double jl  = ThBessel::sf_sph_bessel(l, ka);
-        // [ORIG] const long double yl  = ThBessel::SphNeumann(l, ka);
-        const long double yl  = ThBessel::sf_sph_neumann(l, ka);
-        // [ORIG] const long double jlp = ThBessel::SphBesselDerivative(l, ka);
-        const long double jlp = ThBessel::sf_sph_bessel_deriv(l, ka);
-        const long double ylp = SphNeumannDerivative(l, ka);
+        // [2026-08-05] th_bessel.h の全次数一括インターフェイスへ移行。
+        // 4つの表を作って l 番目を取る。同じ ka で l を走査する場合は、
+        // 呼び出し側 (ComputePhaseShifts) で表を1回だけ作る方が速い。
+        // [ORIG] const long double jl  = ThBessel::sf_sph_bessel(l, ka);
+        // [ORIG] const long double yl  = ThBessel::sf_sph_neumann(l, ka);
+        // [ORIG] const long double jlp = ThBessel::sf_sph_bessel_deriv(l, ka);
+        // [ORIG] const long double ylp = SphNeumannDerivative(l, ka);
+        std::vector<long double> jt, yt, jpt, ypt;
+        ThBessel::sf_sph_bessel      (l, ka, jt);
+        ThBessel::sf_sph_neumann     (l, ka, yt);
+        ThBessel::sf_sph_bessel_deriv(l, ka, jpt);
+        ThBessel::sf_sph_neumann_deriv(l, ka, ypt);
+        const long double jl  = jt [(std::size_t)l];
+        const long double yl  = yt [(std::size_t)l];
+        const long double jlp = jpt[(std::size_t)l];
+        const long double ylp = ypt[(std::size_t)l];
 
         const long double num = gamma * jl - kk * jlp;
         const long double den = gamma * yl - kk * ylp;
@@ -214,18 +223,18 @@ private:
         return y + (static_cast<long double>(h) / 6.0L) * (k1 + 2.0L * k2 + 2.0L * k3 + k4);
     }
 
-    //! 球 Neumann 関数の導関数 y_l'(x)（th_bessel.h に未定義のため漸化式で算出）。
-    //! y_0'(x) = -y_1(x),  y_l'(x) = y_{l-1}(x) - (l+1)/x · y_l(x)
-    static long double SphNeumannDerivative(int l, long double x)
-    {
-        if(l < 0) throw std::invalid_argument("ThElectronScattering::SphNeumannDerivative: l < 0");
-        // [ORIG] if(l == 0) return -ThBessel::SphNeumann(1, x);
-        if(l == 0) return -ThBessel::sf_sph_neumann(1, x);
-        // [ORIG] return ThBessel::SphNeumann(l - 1, x)
-        return ThBessel::sf_sph_neumann(l - 1, x)
-               // [ORIG] - static_cast<long double>(l + 1) / x * ThBessel::SphNeumann(l, x);
-               - static_cast<long double>(l + 1) / x * ThBessel::sf_sph_neumann(l, x);
-    }
+    // [2026-08-05] SphNeumannDerivative を削除した。
+    // th_bessel.h に sf_sph_neumann_deriv が実装されたため、本クラスで
+    // 漸化式を二重に持つ理由がなくなった。呼び出し元は ThBessel へ移行済み。
+    // [ORIG] //! 球 Neumann 関数の導関数 y_l'(x)（th_bessel.h に未定義のため漸化式で算出）。
+    // [ORIG] //! y_0'(x) = -y_1(x),  y_l'(x) = y_{l-1}(x) - (l+1)/x · y_l(x)
+    // [ORIG] static long double SphNeumannDerivative(int l, long double x)
+    // [ORIG] {
+    // [ORIG]     if(l < 0) throw std::invalid_argument("ThElectronScattering::SphNeumannDerivative: l < 0");
+    // [ORIG]     if(l == 0) return -ThBessel::sf_sph_neumann(1, x);
+    // [ORIG]     return ThBessel::sf_sph_neumann(l - 1, x)
+    // [ORIG]            - static_cast<long double>(l + 1) / x * ThBessel::sf_sph_neumann(l, x);
+    // [ORIG] }
 };
 
 #endif // TH_ELECTRON_SCATTERING_H

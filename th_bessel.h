@@ -3,8 +3,10 @@
 
 #include <cmath>
 #include <complex>
+#include <cstdio>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 
 /*!
@@ -21,7 +23,28 @@
  * - spherical Bessel function: j_l(x)
  * - spherical Neumann function: y_l(x)
  * - spherical Hankel function: h_l^{(1)}(x), h_l^{(2)}(x)
- * - derivatives of the spherical functions: j_l'(x), y_l'(x), h_l^{(1,2)}'(x)
+ * - derivatives of the spherical functions: j_l'(x), y_l'(x), h_l^{(1,2)'}(x)
+ *
+ * =========================================================
+ *  インターフェイスの規約
+ * =========================================================
+ * すべての関数は void を返し、結果は第3引数の参照で受け取る。
+ *
+ *     std::vector<long double> j;
+ *     ThBessel::sf_sph_bessel(lmax, x, j);   // j[0] .. j[lmax] が埋まる
+ *
+ * out は呼び出し側で用意し、関数が lmax+1 要素へ resize する。
+ * 同じ x で次数を走査する用途では、これらの関数はいずれも
+ * 漸化式を1回まわすだけで全次数を得るため O(lmax) で済む。
+ * スカラを1つずつ取る旧インターフェイスは、次数ごとに漸化式を
+ * 登り直すため O(lmax^2) になっていた。
+ *
+ * 固定の次数で x を走査する用途では、out を呼び出し側でループの外に
+ * 置いて使い回すこと。関数内で確保を繰り返さずに済む。
+ *
+ * 次数は 0 以上に限る。負の次数が必要な場合は反転公式を呼び出し側で使う。
+ *
+ *     J_{-n}(x) = (-1)^n J_n(x),   Y_{-n}(x) = (-1)^n Y_n(x)
  *
  * =========================================================
  *  微分の規約
@@ -36,26 +59,30 @@
  *     d/dr j_l(kr) = k * j_l'(kr)
  *
  * 両者は k 倍だけ異なり、混同すると位相シフトが k 倍ずれる。
- * ThElectronScattering.hの tan(delta_l) の式に k が陽に現れているのは
+ * ThElectronScattering.h の tan(delta_l) の式に k が陽に現れているのは
  * この連鎖律の分である。
  */
 
 class ThBessel
 {
 public:
+    using CplxL = std::complex<long double>;
+    using VecL  = std::vector<long double>;
+    using VecC  = std::vector<CplxL>;
+
     // =========================================================
     // Bessel functions of the first kind: J_n(x)
     // =========================================================
 
     /*!
-     * \brief Bessel functions of the first kind
+     * \brief Bessel functions of the first kind. out[n] = J_n(x), n = 0..nmax
      *
      * J_0, J_1 は x < bessel_series_limit のとき級数展開、
      * x >= bessel_series_limit のとき漸近展開で評価する。
-     * そこから先は n と x で経路を分ける。n = 0, 1 は上記で直接得るため対象外。
+     * そこから先は nmax と x で経路を分ける。
      *
-     *   x <  bessel_small_x_threshold : 昇べき級数を直接評価
-     *   n >= x                        : 下降漸化式 (Miller 法)
+     *   x <  bessel_small_x_threshold : 昇べき級数を次数ごとに直接評価
+     *   nmax >= x                     : 下降漸化式 (Miller法) で一括
      *   それ以外                      : 上昇漸化式 J_{n+1} = (2n/x) J_n - J_{n-1}
      *
      * 上昇漸化式が安定なのは x > n の領域に限られる。J_n は3項漸化式の
@@ -64,40 +91,44 @@ public:
      *
      * 微小引数を級数へ回すのは、下降漸化式の1ステップの増大率が 2k/x であり、
      * x <= 1e-248 では1回の再スケールで追随できず inf から NaN へ落ちるためである。
-     * 球Bessel側が small_x_threshold で Taylor 展開へ分岐しているのと同じ役割をもつ。
      *
-     * \param n: degree (integer)
-     * \param x: argument (x >= 0)
-     * \return J_n(x)
+     * \param nmax: 最大次数 (nmax >= 0)
+     * \param x:    argument (x >= 0)
+     * \param out:  [out] nmax+1 要素に resize され out[n] = J_n(x) が入る
      */
-    static long double sf_bessel(int n, long double x)
+    static void sf_bessel(int nmax, long double x, VecL &out)
     {
-        if(n<0) return ( (-n % 2 == 0) ? 1.0L : -1.0L ) * sf_bessel(-n,x);
+        if(nmax<0) throw std::invalid_argument("ThBessel::sf_bessel: nmax < 0");
         if(x<0.0L) throw std::invalid_argument("ThBessel::sf_bessel: x < 0");
-        if(x==0.0L) return (n==0) ? 1.0L : 0.0L;
-        // n = 0, 1 は級数か漸近展開で直接得るため対象外。
-        if(n>=2 && x < bessel_small_x_threshold) return _bessel_small_x(n,x);
-        if(n>=2 && (long double)n >= x) return _bessel_downward(n,x);
+        out.assign((std::size_t)nmax + 1, 0.0L);
+        if(x==0.0L){ out[0] = 1.0L; return; }   //J_0(0)=1、それ以外は0
+
         long double J_0, J_1;
         if(x < bessel_series_limit){
             J_0 = _bessel_j0_series(x);
-            if(n==0) return J_0;
             J_1 = _bessel_j1_series(x);
         }else{
             J_0 = _bessel_asymp(0,x);
-            if(n==0) return J_0;
             J_1 = _bessel_asymp(1,x);
         }
-        if(n==1) return J_1;
+        out[0] = J_0;
+        if(nmax==0) return;
+        out[1] = J_1;
+        if(nmax==1) return;
+
+        if(x < bessel_small_x_threshold){
+            for(int n=2; n<=nmax; ++n) out[(std::size_t)n] = _bessel_small_x(n,x);
+            return;
+        }
+        if((long double)nmax >= x){ _bessel_downward_all(nmax, x, J_0, J_1, out); return; }
         //raising relation: J_{n+1} = (2n/x) * J_{n} - J_{n-1}
-        long double J_l = 0.0L;
         long double Jp = J_0, Jc = J_1;
-        for(int ell=2; ell<=n; ++ell){
-            J_l = (2.0L*(ell-1)/x) * Jc - Jp;
+        for(int n=2; n<=nmax; ++n){
+            const long double J_l = (2.0L*(long double)(n-1)/x) * Jc - Jp;
+            out[(std::size_t)n] = J_l;
             Jp = Jc;
             Jc = J_l;
         }
-        return J_l;
     }
 
     // =========================================================
@@ -105,35 +136,41 @@ public:
     // =========================================================
 
     /*!
-     * \brief Neumann
-     * \param n
-     * \param x
-     * \return
+     * \brief Neumann functions. out[n] = Y_n(x), n = 0..nmax
+     *
+     * Y_n は3項漸化式の dominant solution であるため、上昇漸化式が全域で安定である。
+     * 下降漸化式は使わない。
+     *
+     * \param nmax: 最大次数 (nmax >= 0)
+     * \param x:    argument (x > 0)
+     * \param out:  [out] nmax+1 要素に resize され out[n] = Y_n(x) が入る
      */
-    static long double sf_neumann(int n, long double x)
+    static void sf_neumann(int nmax, long double x, VecL &out)
     {
-        if(n<0) return ( (-n % 2 == 0) ? 1.0L : -1.0L ) * sf_neumann(-n,x);
+        if(nmax<0) throw std::invalid_argument("ThBessel::sf_neumann: nmax < 0");
         if(x<=0.0L) throw std::invalid_argument("ThBessel::sf_neumann: x <= 0");
+        out.assign((std::size_t)nmax + 1, 0.0L);
+
         long double Y_0, Y_1;
         if(x < bessel_series_limit){
             Y_0 = _neumann_y0_series(x);
-            if(n==0) return Y_0;
             Y_1 = _neumann_y1_series(x);
         }else{
             Y_0 = _neumann_asymp(0,x);
-            if(n==0) return Y_0;
             Y_1 = _neumann_asymp(1,x);
         }
-        if(n==1) return Y_1;
+        out[0] = Y_0;
+        if(nmax==0) return;
+        out[1] = Y_1;
+        if(nmax==1) return;
         //raising relation: Y_{n+1} = (2n/x) * Y_{n} - Y_{n-1}
-        long double Y_l = 0.0L;
         long double Yp = Y_0, Yc = Y_1;
-        for(int ell=2; ell<=n; ++ell){
-            Y_l = (2.0L*(ell-1)/x) * Yc - Yp;
+        for(int n=2; n<=nmax; ++n){
+            const long double Y_l = (2.0L*(long double)(n-1)/x) * Yc - Yp;
+            out[(std::size_t)n] = Y_l;
             Yp = Yc;
             Yc = Y_l;
         }
-        return Y_l;
     }
 
     // =========================================================
@@ -141,23 +178,24 @@ public:
     // =========================================================
 
     /*!
-     * \brief BesselHalfInt
-     * \param n
-     * \param x
-     * \return
+     * \brief out[n] = J_{n+1/2}(x) = sqrt(2x/pi) * j_n(x), n = 0..nmax
+     * \param nmax: 最大次数 (nmax >= 0)
+     * \param x:    argument (x >= 0)
+     * \param out:  [out] nmax+1 要素
      */
-    static long double sf_bessel_half_int(int n, long double x)
+    static void sf_bessel_half_int(int nmax, long double x, VecL &out)
     {
-        if(n<0){
-            throw std::invalid_argument("ThBessel::sf_bessel_half_int: n < 0");
+        if(nmax<0){
+            throw std::invalid_argument("ThBessel::sf_bessel_half_int: nmax < 0");
         }
         if(x<0.0L){
             throw std::invalid_argument("ThBessel::sf_bessel_half_int: x < 0");
         }
-        if(x==0.0L) return 0.0L;
+        if(x==0.0L){ out.assign((std::size_t)nmax + 1, 0.0L); return; }
+        sf_sph_bessel(nmax, x, out);
         const long double pi = std::acos(-1.0L);
-        long double ret = std::sqrt(2.0L*x/pi) * sf_sph_bessel(n,x);
-        return ret;
+        const long double f  = std::sqrt(2.0L*x/pi);
+        for(std::size_t i=0; i<out.size(); ++i) out[i] *= f;
     }
 
     // =========================================================
@@ -165,18 +203,19 @@ public:
     // =========================================================
 
     /*!
-     * \brief NeumannHalfInt
-     * \param n
-     * \param x
-     * \return
+     * \brief out[n] = Y_{n+1/2}(x) = sqrt(2x/pi) * y_n(x), n = 0..nmax
+     * \param nmax: 最大次数 (nmax >= 0)
+     * \param x:    argument (x > 0)
+     * \param out:  [out] nmax+1 要素
      */
-    static long double sf_neumann_half_int(int n, long double x)
+    static void sf_neumann_half_int(int nmax, long double x, VecL &out)
     {
-        if(n<0) throw std::invalid_argument("ThBessel::sf_neumann_half_int: n < 0");
+        if(nmax<0) throw std::invalid_argument("ThBessel::sf_neumann_half_int: nmax < 0");
         if(x<=0.0L) throw std::invalid_argument("ThBessel::sf_neumann_half_int: x <= 0");
+        sf_sph_neumann(nmax, x, out);
         const long double pi = std::acos(-1.0L);
-        long double ret = std::sqrt(2.0L*x/pi) * sf_sph_neumann(n,x);
-        return ret;
+        const long double f  = std::sqrt(2.0L*x/pi);
+        for(std::size_t i=0; i<out.size(); ++i) out[i] *= f;
     }
 
     // =========================================================
@@ -184,35 +223,23 @@ public:
     // =========================================================
 
     /*!
-     * \brief Hankel function of the first kind
-     *
-     * H_n^{(1)}(x) = J_n(x) + i Y_n(x)
+     * \brief out[n] = H_n^{(1)}(x) = J_n(x) + i Y_n(x), n = 0..nmax
      *
      * 外向き円筒波を表す。Y_n が原点で発散するため x > 0 が必要。
-     *
-     * \param n: degree (integer)
-     * \param x: argument (x > 0)
-     * \return H_n^{(1)}(x)
      */
-    static std::complex<long double> sf_hankel1(int n, long double x)
+    static void sf_hankel1(int nmax, long double x, VecC &out)
     {
-        return std::complex<long double>(sf_bessel(n,x), sf_neumann(n,x));
+        _hankel_impl(nmax, x, +1.0L, out);
     }
 
     /*!
-     * \brief Hankel function of the second kind
-     *
-     * H_n^{(2)}(x) = J_n(x) - i Y_n(x)
+     * \brief out[n] = H_n^{(2)}(x) = J_n(x) - i Y_n(x), n = 0..nmax
      *
      * 内向き円筒波を表す。実引数に対して H^{(2)} = conj(H^{(1)}) である。
-     *
-     * \param n: degree (integer)
-     * \param x: argument (x > 0)
-     * \return H_n^{(2)}(x)
      */
-    static std::complex<long double> sf_hankel2(int n, long double x)
+    static void sf_hankel2(int nmax, long double x, VecC &out)
     {
-        return std::complex<long double>(sf_bessel(n,x), -sf_neumann(n,x));
+        _hankel_impl(nmax, x, -1.0L, out);
     }
 
     // =========================================================
@@ -220,32 +247,50 @@ public:
     // =========================================================
 
     /*!
-     * \brief Bessel functions of the first kind
+     * \brief Spherical Bessel functions. out[l] = j_l(x), l = 0..lmax
      *
-     * 3つの経路を x と l で使い分ける。
+     * 3つの経路を x と lmax で使い分ける。
      *
-     *   x <  small_x_threshold : Taylor展開 (桁落ち回避)
-     *   l >= x                 : 下降漸化式 (Miller法)
+     *   x <  small_x_threshold : Taylor展開を次数ごとに直接評価 (桁落ち回避)
+     *   lmax >= x              : 下降漸化式 (Miller法) で一括
      *   それ以外               : j_0, j_1 からの上昇漸化式
      *
-     * j_l は3項漸化式のminimal solutionであるため、上昇漸化式は l > x の
-     * 領域でdominant solutionである y_l の混入により破綻する。
+     * j_l は3項漸化式の minimal solution であるため、上昇漸化式は l > x の
+     * 領域で dominant solution である y_l の混入により破綻する。
      * 混入は l が1つ上がるごとに増幅され、たとえば x = 0.2 では l = 6 で
      * 相対誤差 1.7e-2、l = 10 で 4.3e+13 に達する (符号も失われる)。
-     * この領域では下降漸化式を使う。下降方向ではminimal solutionが
-     * 相対的に増大するため、初期値の誤差が減衰して自動的に正しい解へ収束する。
      *
-     * \param l: degree   (l >= 0)
-     * \param x: argument (x >= 0)
-     * \return j_l(x)
+     * 下降漸化式は配列全体を1回の掃引と1つの規格化で埋める。
+     * 得られた out は3項漸化式 j_{l-1} + j_{l+1} = (2l+1)/x j_l を
+     * 丸め誤差の範囲で厳密に満たす。次数ごとに個別の掃引を行うと
+     * 規格化が独立になるため、この関係は近似的にしか成り立たない。
+     *
+     * \param lmax: 最大次数 (lmax >= 0)
+     * \param x:    argument (x >= 0)
+     * \param out:  [out] lmax+1 要素
      */
-    static long double sf_sph_bessel(int l, long double x)
+    static void sf_sph_bessel(int lmax, long double x, VecL &out)
     {
-        if(l<0) throw std::invalid_argument("ThBessel::sf_sph_bessel: l < 0");
+        if(lmax<0) throw std::invalid_argument("ThBessel::sf_sph_bessel: lmax < 0");
         if(x<0.0L) throw std::invalid_argument("ThBessel::sf_sph_bessel: x < 0");
-        if(x<small_x_threshold) return _sph_bessel_small_x(l,x);
-        if((long double)l >= x) return _sph_bessel_downward(l,x);
-        return _sph_bessel_recurrence(l,x);
+        out.assign((std::size_t)lmax + 1, 0.0L);
+        if(x<small_x_threshold){
+            for(int l=0; l<=lmax; ++l) out[(std::size_t)l] = _sph_bessel_small_x(l,x);
+            return;
+        }
+        if((long double)lmax >= x){ _sph_bessel_downward_all(lmax, x, out); return; }
+        //raising relation: j_{l+1} = (2l+1)/x * j_l - j_{l-1}
+        long double j0 = std::sin(x)/x;
+        out[0] = j0;
+        if(lmax==0) return;
+        long double j1 = std::sin(x)/(x*x) - std::cos(x)/x;
+        out[1] = j1;
+        for(int l=2; l<=lmax; ++l){
+            const long double jl = ((2.0L*(long double)l - 1.0L)/x)*j1 - j0;
+            out[(std::size_t)l] = jl;
+            j0 = j1;
+            j1 = jl;
+        }
     }
 
     // =========================================================
@@ -253,28 +298,31 @@ public:
     // =========================================================
 
     /*!
-     * \brief Spherical Neumann functions
+     * \brief Spherical Neumann functions. out[l] = y_l(x), l = 0..lmax
      *
-     * \param l: degree   (l >= 0)
-     * \param x: argument (x >= 0)
-     * \return y_l(x)
+     * y_l は dominant solution であるため上昇漸化式が全域で安定である。
+     *
+     * \param lmax: 最大次数 (lmax >= 0)
+     * \param x:    argument (x > 0)
+     * \param out:  [out] lmax+1 要素
      */
-    static long double sf_sph_neumann(int l, long double x)
+    static void sf_sph_neumann(int lmax, long double x, VecL &out)
     {
-        if(l<0) throw std::invalid_argument("ThBessel::sf_sph_neumann: l < 0");
+        if(lmax<0) throw std::invalid_argument("ThBessel::sf_sph_neumann: lmax < 0");
         if(x<=0.0L) throw std::invalid_argument("ThBessel::sf_sph_neumann: x <= 0");
+        out.assign((std::size_t)lmax + 1, 0.0L);
         long double y_0 = -std::cos(x) / x;
-        if(l==0) return y_0;
+        out[0] = y_0;
+        if(lmax==0) return;
         long double y_1 = -std::cos(x) / (x*x) - std::sin(x) / x;
-        if(l==1) return y_1;
+        out[1] = y_1;
         //raising relation
-        long double y_l = 0.0L;
-        for(int ell=2; ell<=l; ++ell){
-            y_l = (2.0L*ell-1.0L) / x*y_1 - y_0;
+        for(int l=2; l<=lmax; ++l){
+            const long double y_l = (2.0L*(long double)l-1.0L) / x*y_1 - y_0;
+            out[(std::size_t)l] = y_l;
             y_0 = y_1;
             y_1 = y_l;
         }
-        return y_l;
     }
 
     // =========================================================
@@ -282,9 +330,13 @@ public:
     // =========================================================
 
     /*!
-     * \brief 球Bessel関数の引数微分 j_l'(x) = d j_l / dx
+     * \brief out[l] = j_l'(x) = d j_l / dx, l = 0..lmax
      *
      * 漸化式: j_0'(x) = -j_1(x),  j_l'(x) = j_{l-1}(x) - (l+1)/x * j_l(x)
+     *
+     * j_l の表を1回だけ作り、そこから全次数の微分を構成する。
+     * 隣り合う2次数を同じ掃引から取るため、次数ごとに独立に j_{l-1} と j_l を
+     * 求める場合に生じる規格化の不整合がない。
      *
      * j_l は原点で正則なので x -> 0 の極限値を返せる。
      * 球Neumann側 (sf_sph_neumann_deriv) は y_l が原点で発散するため
@@ -292,22 +344,28 @@ public:
      *
      * 返すのは引数微分である。r 微分が必要なら k を掛けること。
      *
-     * \param l: degree   (l >= 0)
-     * \param x: argument
-     * \return j_l'(x)
+     * \param lmax: 最大次数 (lmax >= 0)
+     * \param x:    argument
+     * \param out:  [out] lmax+1 要素
      */
-    static long double sf_sph_bessel_deriv(int l, long double x)
+    static void sf_sph_bessel_deriv(int lmax, long double x, VecL &out)
     {
-        if(l<0){
-            throw std::invalid_argument("ThBessel::sf_sph_bessel_deriv: l < 0");
+        if(lmax<0){
+            throw std::invalid_argument("ThBessel::sf_sph_bessel_deriv: lmax < 0");
         }
         if(x<=0.0L){
             //x->0 の極限: j_0'(0) = 0,  j_1'(0) = 1/3,  j_l'(0) = 0 (l >= 2)
-            return (l==1) ? (1.0L/3.0L) : 0.0L;
+            out.assign((std::size_t)lmax + 1, 0.0L);
+            if(lmax>=1) out[1] = 1.0L/3.0L;
+            return;
         }
-        if(l==0) return -sf_sph_bessel(1,x);
-        long double ret = sf_sph_bessel(l-1,x) - (long double)(l+1)/x*sf_sph_bessel(l,x);
-        return ret;
+        VecL j;
+        sf_sph_bessel((lmax>=1) ? lmax : 1, x, j);
+        out.assign((std::size_t)lmax + 1, 0.0L);
+        out[0] = -j[1];
+        for(int l=1; l<=lmax; ++l)
+            out[(std::size_t)l] = j[(std::size_t)(l-1)]
+                                - (long double)(l+1)/x*j[(std::size_t)l];
     }
 
     // =========================================================
@@ -315,49 +373,51 @@ public:
     // =========================================================
 
     /*!
-     * \brief 球Neumann関数の引数微分 y_l'(x) = d y_l / dx
+     * \brief out[l] = y_l'(x) = d y_l / dx, l = 0..lmax
      *
      * 漸化式: y_0'(x) = -y_1(x),  y_l'(x) = y_{l-1}(x) - (l+1)/x * y_l(x)
      * 球Bessel関数と同じ形である。
      *
      * y_l は原点で発散するため x <= 0 は受け付けない。
-     * sf_sph_neumannと規約を揃えてinvalid_argumentを投げる。
+     * sf_sph_neumann と規約を揃えて invalid_argument を投げる。
      *
      * 小さい x では y_l(x) ~ -(2l-1)!! / x^{l+1},
      * y_l'(x) ~ (l+1)(2l-1)!! / x^{l+2} と急増する。
      * 上昇漸化式は小さい x で第1項が支配するため桁落ちは起きず、
      * 問題になるのは精度ではなくオーバーフローのみである。
-     * long doubleの上限 1.19e4932 に対し l = 4 で発散するのは
-     * x < 1e-986 程度であり、通常の利用では到達しない。
-     * 以下のisfinite検査は、大きな l と極小 x の誤用に対する保険であり、
-     * infやNaNを黙って返して呼び出し元の遠くで破綻させないためのものである。
+     * long double の上限 1.19e4932 に対し l = 4 の導関数が発散するのは
+     * x < 1e-822 程度であり、通常の利用では到達しない。
+     * 以下の isfinite 検査は、大きな l と極小 x の誤用に対する保険であり、
+     * inf や NaN を黙って返して呼び出し元の遠くで破綻させないためのものである。
      *
      * 返すのは引数微分である。r 微分が必要なら k を掛けること。
      *
-     * \param l: degree   (l >= 0)
-     * \param x: argument (x > 0)
-     * \return y_l'(x)
+     * \param lmax: 最大次数 (lmax >= 0)
+     * \param x:    argument (x > 0)
+     * \param out:  [out] lmax+1 要素
      */
-    static long double sf_sph_neumann_deriv(int l, long double x)
+    static void sf_sph_neumann_deriv(int lmax, long double x, VecL &out)
     {
-        if(l<0){
-            throw std::invalid_argument("ThBessel::sf_sph_neumann_deriv: l < 0");
+        if(lmax<0){
+            throw std::invalid_argument("ThBessel::sf_sph_neumann_deriv: lmax < 0");
         }
         if(x<=0.0L){
             throw std::invalid_argument("ThBessel::sf_sph_neumann_deriv: x <= 0");
         }
-        long double ret;
-        if(l==0){
-            ret = -sf_sph_neumann(1,x);
-        }else{
-            ret = sf_sph_neumann(l-1,x) - (long double)(l+1)/x*sf_sph_neumann(l,x);
+        VecL y;
+        sf_sph_neumann((lmax>=1) ? lmax : 1, x, y);
+        out.assign((std::size_t)lmax + 1, 0.0L);
+        out[0] = -y[1];
+        for(int l=1; l<=lmax; ++l)
+            out[(std::size_t)l] = y[(std::size_t)(l-1)]
+                                - (long double)(l+1)/x*y[(std::size_t)l];
+        for(int l=0; l<=lmax; ++l){
+            if(!std::isfinite(out[(std::size_t)l])){
+                throw std::overflow_error(
+                    "ThBessel::sf_sph_neumann_deriv: overflow at l=" + std::to_string(l)
+                    + ", x=" + _fmt_exp(x));
+            }
         }
-        if(!std::isfinite(ret)){
-            throw std::overflow_error(
-                "ThBessel::sf_sph_neumann_deriv: overflow at l=" + std::to_string(l)
-                + ", x=" + std::to_string((double)x));
-        }
-        return ret;
     }
 
     // =========================================================
@@ -365,73 +425,56 @@ public:
     // =========================================================
 
     /*!
-     * \brief 球Hankel関数 (第1種) h_l^{(1)}(x) = j_l(x) + i y_l(x)
+     * \brief out[l] = h_l^{(1)}(x) = j_l(x) + i y_l(x), l = 0..lmax
      *
      * 遠方で exp(ikr)/r の外向き球面波に漸近する。
-     * Photoionization.texのRadialWaveFunc_4で
+     * Photoionization.tex の RadialWaveFunc_4 で
      * R_l^out = A_l h_l^{(1)}(kr) + B_l h_l^{(2)}(kr) として使う形である。
      *
      * 閉形式の例:
      *   h_0^{(1)}(x) = -i exp(ix) / x
      *   h_1^{(1)}(x) = -exp(ix)/x * (1 + i/x)
-     *
-     * \param l: degree   (l >= 0)
-     * \param x: argument (x > 0)
-     * \return h_l^{(1)}(x)
      */
-    static std::complex<long double> sf_sph_hankel1(int l, long double x)
+    static void sf_sph_hankel1(int lmax, long double x, VecC &out)
     {
-        return std::complex<long double>(sf_sph_bessel(l,x), sf_sph_neumann(l,x));
+        _sph_hankel_impl(lmax, x, +1.0L, false, out);
     }
 
     /*!
-     * \brief 球Hankel関数 (第2種) h_l^{(2)}(x) = j_l(x) - i y_l(x)
+     * \brief out[l] = h_l^{(2)}(x) = j_l(x) - i y_l(x), l = 0..lmax
      *
-     * 遠方で exp(-ikr)/r の内向き球面波に漸近する。
      * 実引数に対して h^{(2)} = conj(h^{(1)}) が厳密に成り立つ。
-     *
-     * \param l: degree   (l >= 0)
-     * \param x: argument (x > 0)
-     * \return h_l^{(2)}(x)
      */
-    static std::complex<long double> sf_sph_hankel2(int l, long double x)
+    static void sf_sph_hankel2(int lmax, long double x, VecC &out)
     {
-        return std::complex<long double>(sf_sph_bessel(l,x), -sf_sph_neumann(l,x));
+        _sph_hankel_impl(lmax, x, -1.0L, false, out);
     }
 
     /*!
-     * \brief 球Hankel関数 (第1種) の引数微分 h_l^{(1)'}(x) = j_l'(x) + i y_l'(x)
+     * \brief out[l] = h_l^{(1)'}(x) = j_l'(x) + i y_l'(x), l = 0..lmax
      *
      * 返すのは引数微分である。r 微分が必要なら k を掛けること。
-     * Photoionization.texのRadialWaveFunc_5
+     * Photoionization.tex の RadialWaveFunc_5
      *   exp(2 i delta_l) = -[gamma_l h^{(2)} - k h^{(2)'}] / [gamma_l h^{(1)} - k h^{(1)'}]
      * における h^{(1)'} がこれにあたる。式に k が陽に現れるのは連鎖律の分である。
-     *
-     * \param l: degree   (l >= 0)
-     * \param x: argument (x > 0)
-     * \return h_l^{(1)'}(x)
      */
-    static std::complex<long double> sf_sph_hankel1_deriv(int l, long double x)
+    static void sf_sph_hankel1_deriv(int lmax, long double x, VecC &out)
     {
-        return std::complex<long double>(sf_sph_bessel_deriv(l,x),
-                                         sf_sph_neumann_deriv(l,x));
+        _sph_hankel_impl(lmax, x, +1.0L, true, out);
     }
 
     /*!
-     * \brief 球Hankel関数 (第2種) の引数微分 h_l^{(2)'}(x) = j_l'(x) - i y_l'(x)
+     * \brief out[l] = h_l^{(2)'}(x) = j_l'(x) - i y_l'(x), l = 0..lmax
      *
-     * 返すのは引数微分である。r 微分が必要なら k を掛けること。
      * 実引数に対して h^{(2)'} = conj(h^{(1)'}) が厳密に成り立つ。
-     *
-     * \param l: degree   (l >= 0)
-     * \param x: argument (x > 0)
-     * \return h_l^{(2)'}(x)
      */
-    static std::complex<long double> sf_sph_hankel2_deriv(int l, long double x)
+    static void sf_sph_hankel2_deriv(int lmax, long double x, VecC &out)
     {
-        return std::complex<long double>(sf_sph_bessel_deriv(l,x),
-                                         -sf_sph_neumann_deriv(l,x));
+        _sph_hankel_impl(lmax, x, -1.0L, true, out);
     }
+
+
+
 
 private:
     //--- Threshold, Constants ---
@@ -445,6 +488,40 @@ private:
     //Euler-Mascheroni 定数 \gamma_E = -\Gamma'(1)
     static constexpr long double euler_mascheroni_cnst =
         0.5772156649015328606065120900824024310421593359L;
+
+    //例外メッセージ用の指数表記。std::to_string は小数6桁固定のため、
+    //極小の x が 0.000000 になってしまう。
+    static std::string _fmt_exp(long double x)
+    {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "%.6Le", x);
+        return std::string(buf);
+    }
+
+    // =========================================================
+    // Hankel: 共通実装 (sign = +1 で第1種、-1 で第2種)
+    // =========================================================
+
+    static void _hankel_impl(int nmax, long double x, long double sign, VecC &out)
+    {
+        VecL J, Y;
+        sf_bessel(nmax, x, J);
+        sf_neumann(nmax, x, Y);
+        out.assign((std::size_t)nmax + 1, CplxL(0.0L, 0.0L));
+        for(std::size_t i=0; i<out.size(); ++i)
+            out[i] = CplxL(J[i], sign*Y[i]);
+    }
+
+    static void _sph_hankel_impl(int lmax, long double x, long double sign,
+                                 bool deriv, VecC &out)
+    {
+        VecL j, y;
+        if(deriv){ sf_sph_bessel_deriv(lmax, x, j); sf_sph_neumann_deriv(lmax, x, y); }
+        else     { sf_sph_bessel      (lmax, x, j); sf_sph_neumann      (lmax, x, y); }
+        out.assign((std::size_t)lmax + 1, CplxL(0.0L, 0.0L));
+        for(std::size_t i=0; i<out.size(); ++i)
+            out[i] = CplxL(j[i], sign*y[i]);
+    }
 
     // =========================================================
     // Spherical Bessel functions: Private helper
@@ -470,25 +547,8 @@ private:
         return sum;
     }
 
-    //--- 上昇漸化式 (x > l+1/2 のとき安定) ---
-    //j_{l+1}(x) = (2l+1)/x * j_l(x) - j_{l-1}(x)
-    static long double _sph_bessel_recurrence(int l, long double x)
-    {
-        long double j0 = std::sin(x)/x;
-        if(l==0) return j0;
-        long double j1 = std::sin(x)/(x*x) - std::cos(x)/x;
-        if(l==1) return j1;
-        long double jl = 0.0L;
-        for(int ell=2; ell<=l; ++ell){
-            jl = ((2.0L*ell - 1.0L)/x)*j1 - j0;
-            j0 = j1;
-            j1 = jl;
-        }
-        return jl;
-    }
-
     /*!
-     * \brief [2026-08-05] 下降漸化式 (Miller法) による j_l(x)。l >= x で使う。
+     * \brief 下降漸化式 (Miller法) で j_0 .. j_lmax を一括に求める。
      *
      * j_{n-1}(x) = (2n+1)/x * j_n(x) - j_{n+1}(x)
      *
@@ -502,32 +562,32 @@ private:
      * 比が悪条件になるためである。スケールは全体に掛かるだけなので、
      * 計算途中の値の大小で選んでよい。
      *
-     * 開始次数は l + 25 + sqrt(40 l) + x とした。下降のたびに y 成分が
+     * 開始次数は lmax + 25 + sqrt(40 lmax) + x とした。下降のたびに y 成分が
      * およそ (2n+1)/x 倍で減衰するため、この余裕があればlong doubleの
      * 精度では初期値の影響が完全に消える。
      */
-    static long double _sph_bessel_downward(int l, long double x)
+    static void _sph_bessel_downward_all(int lmax, long double x, VecL &out)
     {
-        const int lstart = l + 25
-                         + (int)std::sqrt(40.0*(double)(l>0?l:1))
+        const int lstart = lmax + 25
+                         + (int)std::sqrt(40.0*(double)(lmax>0?lmax:1))
                          + (int)x;
         long double jnp1 = 0.0L;        // j_{n+1}
-        long double jn   = 1.0e-280L;   // j_n  (n = lstart, スケールは任意)
-        long double jl   = 0.0L;        // 目的の j_l (スケール込み)
+        long double jn   = 1.0e-280L;   // j_n  (n = lstart、スケールは任意)
         long double j0s  = 0.0L;        // j_0 (スケール込み)
         long double j1s  = 0.0L;        // j_1 (スケール込み)
-        if(lstart == l) jl = jn;        // 到達しない想定だが念のため
         for(int n = lstart; n >= 1; --n){
             const long double jnm1 = (2.0L*(long double)n + 1.0L)/x*jn - jnp1;
             jnp1 = jn;
             jn   = jnm1;                // ここで jn = j_{n-1}
-            if(n-1 == l) jl  = jn;
-            if(n-1 == 1) j1s = jn;
-            if(n-1 == 0) j0s = jn;
+            const int idx = n - 1;
+            if(idx <= lmax) out[(std::size_t)idx] = jn;
+            if(idx == 1) j1s = jn;
+            if(idx == 0) j0s = jn;
             //オーバーフロー回避のための再スケール (比には影響しない)
             if(std::fabs(jn) > 1.0e250L){
                 jn *= 1.0e-250L;  jnp1 *= 1.0e-250L;
-                jl *= 1.0e-250L;  j1s  *= 1.0e-250L;  j0s *= 1.0e-250L;
+                j1s *= 1.0e-250L; j0s  *= 1.0e-250L;
+                for(std::size_t i=0; i<out.size(); ++i) out[i] *= 1.0e-250L;
             }
         }
         const long double j0t = std::sin(x)/x;
@@ -535,52 +595,7 @@ private:
         long double scale;
         if(std::fabs(j0s) >= std::fabs(j1s)) scale = j0t / j0s;
         else                                 scale = j1t / j1s;
-        return jl * scale;
-    }
-
-    /*!
-     * \brief [2026-08-05] 下降漸化式 (Miller法) による J_n(x)。n >= x で使う。
-     *
-     * J_{n-1}(x) = (2n/x) J_n(x) - J_{n+1}(x)
-     *
-     * 球Bessel関数と同じ理由で、上昇漸化式は n > x で破綻する。
-     * 規格化には既存の J_0, J_1 の評価経路 (級数または漸近展開) のうち
-     * 絶対値の大きい方を使う。
-     */
-    static long double _bessel_downward(int n, long double x)
-    {
-        const int nstart = n + 25
-                         + (int)std::sqrt(40.0*(double)(n>0?n:1))
-                         + (int)x;
-        long double Jnp1 = 0.0L;
-        long double Jn   = 1.0e-280L;
-        long double Jt   = 0.0L;
-        long double J0s  = 0.0L;
-        long double J1s  = 0.0L;
-        for(int k = nstart; k >= 1; --k){
-            const long double Jnm1 = (2.0L*(long double)k/x)*Jn - Jnp1;
-            Jnp1 = Jn;
-            Jn   = Jnm1;
-            if(k-1 == n) Jt  = Jn;
-            if(k-1 == 1) J1s = Jn;
-            if(k-1 == 0) J0s = Jn;
-            if(std::fabs(Jn) > 1.0e250L){
-                Jn *= 1.0e-250L;  Jnp1 *= 1.0e-250L;
-                Jt *= 1.0e-250L;  J1s  *= 1.0e-250L;  J0s *= 1.0e-250L;
-            }
-        }
-        long double J0t, J1t;
-        if(x < bessel_series_limit){
-            J0t = _bessel_j0_series(x);
-            J1t = _bessel_j1_series(x);
-        }else{
-            J0t = _bessel_asymp(0,x);
-            J1t = _bessel_asymp(1,x);
-        }
-        long double scale;
-        if(std::fabs(J0s) >= std::fabs(J1s)) scale = J0t / J0s;
-        else                                 scale = J1t / J1s;
-        return Jt * scale;
+        for(std::size_t i=0; i<out.size(); ++i) out[i] *= scale;
     }
 
     //--------------------------------------------------------
@@ -610,6 +625,44 @@ private:
             if(std::fabs(term) < std::fabs(sum)*1.0e-21L) break;
         }
         return sum;
+    }
+
+    /*!
+     * \brief 下降漸化式 (Miller法) で J_0 .. J_nmax を一括に求める。
+     *
+     * J_{n-1}(x) = (2n/x) J_n(x) - J_{n+1}(x)
+     *
+     * 球Bessel関数と同じ理由で、上昇漸化式は n > x で破綻する。
+     * 規格化には呼び出し側が既に得ている J_0, J_1 のうち絶対値の大きい方を使う。
+     */
+    static void _bessel_downward_all(int nmax, long double x,
+                                     long double J0t, long double J1t, VecL &out)
+    {
+        const int nstart = nmax + 25
+                         + (int)std::sqrt(40.0*(double)(nmax>0?nmax:1))
+                         + (int)x;
+        long double Jnp1 = 0.0L;
+        long double Jn   = 1.0e-280L;
+        long double J0s  = 0.0L;
+        long double J1s  = 0.0L;
+        for(int k = nstart; k >= 1; --k){
+            const long double Jnm1 = (2.0L*(long double)k/x)*Jn - Jnp1;
+            Jnp1 = Jn;
+            Jn   = Jnm1;
+            const int idx = k - 1;
+            if(idx <= nmax) out[(std::size_t)idx] = Jn;
+            if(idx == 1) J1s = Jn;
+            if(idx == 0) J0s = Jn;
+            if(std::fabs(Jn) > 1.0e250L){
+                Jn *= 1.0e-250L;  Jnp1 *= 1.0e-250L;
+                J1s *= 1.0e-250L; J0s  *= 1.0e-250L;
+                for(std::size_t i=0; i<out.size(); ++i) out[i] *= 1.0e-250L;
+            }
+        }
+        long double scale;
+        if(std::fabs(J0s) >= std::fabs(J1s)) scale = J0t / J0s;
+        else                                 scale = J1t / J1s;
+        for(std::size_t i=0; i<out.size(); ++i) out[i] *= scale;
     }
 
     //J_0(x) = sum_{k=0}^{\infty} (-1)^k (x/2)^{2k} / (k!)^2
@@ -702,10 +755,6 @@ private:
      * a_0(n) = 1
      * a_{k+1}(n) = a_k(n) * \frac{ 4n^2 - (2k+1)^2 }{ (k+1)*8 }
      * k = 2s
-     * \param n
-     * \param x
-     * \param P_out
-     * \param Q_out
      */
     static void _bessel_pq(
         int n, long double x,

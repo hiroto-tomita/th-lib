@@ -117,8 +117,11 @@ inline long double ThRadialWaveFunc::HydrogenBound(
 
 inline long double ThRadialWaveFunc::SphericalBessel(int l, long double x)
 {
-    // [ORIG] return ThBessel::SphBessel(l, x);
-    return ThBessel::sf_sph_bessel(l, x);
+    // [2026-08-05] th_bessel.h の全次数一括インターフェイスへ移行。
+    // [ORIG] return ThBessel::sf_sph_bessel(l, x);
+    std::vector<long double> t;
+    ThBessel::sf_sph_bessel(l, x, t);
+    return t[(std::size_t)l];
 }
 
 inline long double ThRadialWaveFunc::RadialMatrixElement(
@@ -129,10 +132,21 @@ inline long double ThRadialWaveFunc::RadialMatrixElement(
     const long double dr = r_max / (long double)n_grid;
 
     // Simpson 法: sum = f(x_0) + 4f(x_1) + 2f(x_2) + ... + 4f(x_{N-1}) + f(x_N)
+    // [2026-08-05] th_bessel.h の全次数一括インターフェイスへ移行。
+    // 固定次数 lp で r を n_grid 点走査するため、表はループの外に置いて使い回す。
+    // assign は capacity を保つので、2回目以降は確保が起きない。
+    std::vector<long double> jt;
+    // [ORIG] auto integrand = [&](long double r) -> long double {
+    // [ORIG]     if(r == 0.0L) return 0.0L;
+    // [ORIG]     return ThBessel::sf_sph_bessel(lp, k * r)
+    // [ORIG]            * r
+    // [ORIG]            * HydrogenBound(n, l, r, Z_eff)
+    // [ORIG]            * r * r;
+    // [ORIG] };
     auto integrand = [&](long double r) -> long double {
         if(r == 0.0L) return 0.0L;
-        // [ORIG] return ThBessel::SphBessel(lp, k * r)
-        return ThBessel::sf_sph_bessel(lp, k * r)
+        ThBessel::sf_sph_bessel(lp, k * r, jt);
+        return jt[(std::size_t)lp]
                * r
                * HydrogenBound(n, l, r, Z_eff)
                * r * r;
