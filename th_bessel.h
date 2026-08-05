@@ -21,7 +21,7 @@
  * - spherical Bessel function: j_l(x)
  * - spherical Neumann function: y_l(x)
  * - spherical Hankel function: h_l^{(1)}(x), h_l^{(2)}(x)
- * - derivatives of the spherical functions: j_l'(x), y_l'(x), h_l^{(1,2)'}(x)
+ * - derivatives of the spherical functions: j_l'(x), y_l'(x), h_l^{(1,2)}'(x)
  *
  * =========================================================
  *  微分の規約
@@ -36,7 +36,7 @@
  *     d/dr j_l(kr) = k * j_l'(kr)
  *
  * 両者は k 倍だけ異なり、混同すると位相シフトが k 倍ずれる。
- * ThElectronScattering.h の tan(delta_l) の式に k が陽に現れているのは
+ * ThElectronScattering.hの tan(delta_l) の式に k が陽に現れているのは
  * この連鎖律の分である。
  */
 
@@ -52,14 +52,19 @@ public:
      *
      * J_0, J_1 は x < bessel_series_limit のとき級数展開、
      * x >= bessel_series_limit のとき漸近展開で評価する。
-     * そこから先は n と x で経路を分ける。
+     * そこから先は n と x で経路を分ける。n = 0, 1 は上記で直接得るため対象外。
      *
-     *   n >= x   : 下降漸化式 (Miller 法)
-     *   それ以外 : 上昇漸化式 J_{n+1} = (2n/x) J_n - J_{n-1}
+     *   x <  bessel_small_x_threshold : 昇べき級数を直接評価
+     *   n >= x                        : 下降漸化式 (Miller 法)
+     *   それ以外                      : 上昇漸化式 J_{n+1} = (2n/x) J_n - J_{n-1}
      *
      * 上昇漸化式が安定なのは x > n の領域に限られる。J_n は3項漸化式の
-     * minimal solution であり、n > x では dominant solution である Y_n の
+     * minimal solutionであり、n > x ではdominant solutionである Y_n の
      * 混入で破綻する。たとえば x = 0.01 、n = 6 では符号まで失われる。
+     *
+     * 微小引数を級数へ回すのは、下降漸化式の1ステップの増大率が 2k/x であり、
+     * x <= 1e-248 では1回の再スケールで追随できず inf から NaN へ落ちるためである。
+     * 球Bessel側が small_x_threshold で Taylor 展開へ分岐しているのと同じ役割をもつ。
      *
      * \param n: degree (integer)
      * \param x: argument (x >= 0)
@@ -71,6 +76,7 @@ public:
         if(x<0.0L) throw std::invalid_argument("ThBessel::sf_bessel: x < 0");
         if(x==0.0L) return (n==0) ? 1.0L : 0.0L;
         // n = 0, 1 は級数か漸近展開で直接得るため対象外。
+        if(n>=2 && x < bessel_small_x_threshold) return _bessel_small_x(n,x);
         if(n>=2 && (long double)n >= x) return _bessel_downward(n,x);
         long double J_0, J_1;
         if(x < bessel_series_limit){
@@ -104,7 +110,6 @@ public:
      * \param x
      * \return
      */
-    //! [ORIG] static long double Neumann(int n, long double x)
     static long double sf_neumann(int n, long double x)
     {
         if(n<0) return ( (-n % 2 == 0) ? 1.0L : -1.0L ) * sf_neumann(-n,x);
@@ -141,7 +146,6 @@ public:
      * \param x
      * \return
      */
-    //! [ORIG] static long double BesselHalfInt(int n, long double x)
     static long double sf_bessel_half_int(int n, long double x)
     {
         if(n<0){
@@ -166,7 +170,6 @@ public:
      * \param x
      * \return
      */
-    //! [ORIG] static long double NeumannHalfInt(int n, long double x)
     static long double sf_neumann_half_int(int n, long double x)
     {
         if(n<0) throw std::invalid_argument("ThBessel::sf_neumann_half_int: n < 0");
@@ -221,31 +224,26 @@ public:
      *
      * 3つの経路を x と l で使い分ける。
      *
-     *   x <  small_x_threshold : Taylor 展開 (桁落ち回避)
-     *   l >= x                 : 下降漸化式 (Miller 法)
+     *   x <  small_x_threshold : Taylor展開 (桁落ち回避)
+     *   l >= x                 : 下降漸化式 (Miller法)
      *   それ以外               : j_0, j_1 からの上昇漸化式
      *
-     * j_l は3項漸化式の minimal solution であるため、上昇漸化式は l > x の
-     * 領域で dominant solution である y_l の混入により破綻する。
+     * j_l は3項漸化式のminimal solutionであるため、上昇漸化式は l > x の
+     * 領域でdominant solutionである y_l の混入により破綻する。
      * 混入は l が1つ上がるごとに増幅され、たとえば x = 0.2 では l = 6 で
      * 相対誤差 1.7e-2、l = 10 で 4.3e+13 に達する (符号も失われる)。
-     * この領域では下降漸化式を使う。下降方向では minimal solution が
+     * この領域では下降漸化式を使う。下降方向ではminimal solutionが
      * 相対的に増大するため、初期値の誤差が減衰して自動的に正しい解へ収束する。
-     *
-     * [2026-08-05] 切替の追加以前は l >= x でも上昇漸化式を使っていた。
-     * 本変更により当該領域の返り値は変化する (誤った値から正しい値へ)。
      *
      * \param l: degree   (l >= 0)
      * \param x: argument (x >= 0)
      * \return j_l(x)
      */
-    //! [ORIG] static long double SphBessel(int l, long double x)
     static long double sf_sph_bessel(int l, long double x)
     {
         if(l<0) throw std::invalid_argument("ThBessel::sf_sph_bessel: l < 0");
         if(x<0.0L) throw std::invalid_argument("ThBessel::sf_sph_bessel: x < 0");
         if(x<small_x_threshold) return _sph_bessel_small_x(l,x);
-        // [2026-08-05] l >= x は上昇漸化式が不安定な領域。Miller 法へ回す。
         if((long double)l >= x) return _sph_bessel_downward(l,x);
         return _sph_bessel_recurrence(l,x);
     }
@@ -261,7 +259,6 @@ public:
      * \param x: argument (x >= 0)
      * \return y_l(x)
      */
-    //! [ORIG] static long double SphNeumann(int l, long double x)
     static long double sf_sph_neumann(int l, long double x)
     {
         if(l<0) throw std::invalid_argument("ThBessel::sf_sph_neumann: l < 0");
@@ -299,7 +296,6 @@ public:
      * \param x: argument
      * \return j_l'(x)
      */
-    //! [ORIG] static long double SphBesselDerivative(int l, long double x)
     static long double sf_sph_bessel_deriv(int l, long double x)
     {
         if(l<0){
@@ -325,16 +321,16 @@ public:
      * 球Bessel関数と同じ形である。
      *
      * y_l は原点で発散するため x <= 0 は受け付けない。
-     * sf_sph_neumann と規約を揃えて invalid_argument を投げる。
+     * sf_sph_neumannと規約を揃えてinvalid_argumentを投げる。
      *
      * 小さい x では y_l(x) ~ -(2l-1)!! / x^{l+1},
      * y_l'(x) ~ (l+1)(2l-1)!! / x^{l+2} と急増する。
      * 上昇漸化式は小さい x で第1項が支配するため桁落ちは起きず、
      * 問題になるのは精度ではなくオーバーフローのみである。
-     * long double の上限 1.19e4932 に対し l = 4 で発散するのは
+     * long doubleの上限 1.19e4932 に対し l = 4 で発散するのは
      * x < 1e-986 程度であり、通常の利用では到達しない。
-     * 以下の isfinite 検査は、大きな l と極小 x の誤用に対する保険であり、
-     * inf や NaN を黙って返して呼び出し元の遠くで破綻させないためのものである。
+     * 以下のisfinite検査は、大きな l と極小 x の誤用に対する保険であり、
+     * infやNaNを黙って返して呼び出し元の遠くで破綻させないためのものである。
      *
      * 返すのは引数微分である。r 微分が必要なら k を掛けること。
      *
@@ -372,7 +368,7 @@ public:
      * \brief 球Hankel関数 (第1種) h_l^{(1)}(x) = j_l(x) + i y_l(x)
      *
      * 遠方で exp(ikr)/r の外向き球面波に漸近する。
-     * Photoionization.tex の RadialWaveFunc_4 で
+     * Photoionization.texのRadialWaveFunc_4で
      * R_l^out = A_l h_l^{(1)}(kr) + B_l h_l^{(2)}(kr) として使う形である。
      *
      * 閉形式の例:
@@ -407,7 +403,7 @@ public:
      * \brief 球Hankel関数 (第1種) の引数微分 h_l^{(1)'}(x) = j_l'(x) + i y_l'(x)
      *
      * 返すのは引数微分である。r 微分が必要なら k を掛けること。
-     * Photoionization.tex の RadialWaveFunc_5
+     * Photoionization.texのRadialWaveFunc_5
      *   exp(2 i delta_l) = -[gamma_l h^{(2)} - k h^{(2)'}] / [gamma_l h^{(1)} - k h^{(1)'}]
      * における h^{(1)'} がこれにあたる。式に k が陽に現れるのは連鎖律の分である。
      *
@@ -437,37 +433,15 @@ public:
                                          -sf_sph_neumann_deriv(l,x));
     }
 
-    // =========================================================
-    // [ORIG] 旧名 (非推奨)
-    // =========================================================
-    // 既存の呼び出し元を編集せずに済ませるための転送エイリアスである。
-    // 新規のコードでは上のスネークケース名を使うこと。
-
-    //! [ORIG] deprecated: use sf_bessel
-    static long double Bessel(int n, long double x){ return sf_bessel(n,x); }
-    //! [ORIG] deprecated: use sf_neumann
-    static long double Neumann(int n, long double x){ return sf_neumann(n,x); }
-    //! [ORIG] deprecated: use sf_bessel_half_int
-    static long double BesselHalfInt(int n, long double x){ return sf_bessel_half_int(n,x); }
-    //! [ORIG] deprecated: use sf_neumann_half_int
-    static long double NeumannHalfInt(int n, long double x){ return sf_neumann_half_int(n,x); }
-    //! [ORIG] deprecated: use sf_sph_bessel
-    static long double SphBessel(int l, long double x){ return sf_sph_bessel(l,x); }
-    //! [ORIG] deprecated: use sf_sph_neumann
-    static long double SphNeumann(int l, long double x){ return sf_sph_neumann(l,x); }
-    //! [ORIG] deprecated: use sf_sph_bessel_deriv
-    static long double SphBesselDerivative(int l, long double x){ return sf_sph_bessel_deriv(l,x); }
-
-
-
-
 private:
     //--- Threshold, Constants ---
-    //Spherical Bessel: x < 0.1 で Taylor 展開 (桁落ち回避)
+    //Spherical Bessel: x < 0.1 でTaylor展開 (桁落ち回避)
     static constexpr long double small_x_threshold = 0.1L;
     //Bessel: x < 15 で級数、 x >= 15 で漸近展開
     //long double の有効桁(~19桁)で13桁以上の精度が保証
     static constexpr long double bessel_series_limit = 15.0L;
+    //Bessel: n >= 2 かつ x < 0.1 で昇べき級数を直接評価 (下降漸化式の破綻回避)
+    static constexpr long double bessel_small_x_threshold = 0.1L;
     //Euler-Mascheroni 定数 \gamma_E = -\Gamma'(1)
     static constexpr long double euler_mascheroni_cnst =
         0.5772156649015328606065120900824024310421593359L;
@@ -479,7 +453,6 @@ private:
     //--- Taylor 展開 (x が小さいとき) ---
     //j_l(x) = x^l / (2l+1)!! * \sum_{k=0}^{N} (-x^2/2)^k / (k! * prod_{i=1}^{k}(2l+2i+1))
     //x < 0.1 において30項いないで 10e-20 精度まで収束
-    //! [ORIG] static long double _SphBesselSmallX(int l, long double x)
     static long double _sph_bessel_small_x(int l, long double x)
     {
         //(2l+1)!!
@@ -499,7 +472,6 @@ private:
 
     //--- 上昇漸化式 (x > l+1/2 のとき安定) ---
     //j_{l+1}(x) = (2l+1)/x * j_l(x) - j_{l-1}(x)
-    //! [ORIG] static long double _SphBesselRecurrence(int l, long double x)
     static long double _sph_bessel_recurrence(int l, long double x)
     {
         long double j0 = std::sin(x)/x;
@@ -516,12 +488,12 @@ private:
     }
 
     /*!
-     * \brief [2026-08-05] 下降漸化式 (Miller 法) による j_l(x)。l >= x で使う。
+     * \brief [2026-08-05] 下降漸化式 (Miller法) による j_l(x)。l >= x で使う。
      *
      * j_{n-1}(x) = (2n+1)/x * j_n(x) - j_{n+1}(x)
      *
      * 十分高い次数 lstart から j_{lstart+1} = 0, j_{lstart} = 任意の微小値
-     * として下降させる。下降方向では minimal solution である j が相対的に
+     * として下降させる。下降方向ではminimal solutionである j が相対的に
      * 増大するため、初期値に含まれる y 成分は減衰し、真の j に比例した
      * 数列へ収束する。最後に既知の j_0 または j_1 で規格化して絶対値を定める。
      *
@@ -531,7 +503,7 @@ private:
      * 計算途中の値の大小で選んでよい。
      *
      * 開始次数は l + 25 + sqrt(40 l) + x とした。下降のたびに y 成分が
-     * およそ (2n+1)/x 倍で減衰するため、この余裕があれば long double の
+     * およそ (2n+1)/x 倍で減衰するため、この余裕があればlong doubleの
      * 精度では初期値の影響が完全に消える。
      */
     static long double _sph_bessel_downward(int l, long double x)
@@ -567,7 +539,7 @@ private:
     }
 
     /*!
-     * \brief [2026-08-05] 下降漸化式 (Miller 法) による J_n(x)。n >= x で使う。
+     * \brief [2026-08-05] 下降漸化式 (Miller法) による J_n(x)。n >= x で使う。
      *
      * J_{n-1}(x) = (2n/x) J_n(x) - J_{n+1}(x)
      *
@@ -615,8 +587,32 @@ private:
     // Bessel functions: Series expansion (Small x)
     //--------------------------------------------------------
 
+    /*!
+     * \brief 微小引数での J_n(x) を昇べき級数で直接評価する。
+     *
+     * J_n(x) = sum_{k=0}^{inf} (-1)^k / (k! (n+k)!) * (x/2)^{2k+n}
+     *
+     * 先頭項 (x/2)^n / n! は逐次に積んで作る。n! を陽に作らないため、
+     * 大きな n でも中間結果が桁あふれしない。真値がアンダーフローする
+     * 領域では先頭項が 0 になり、そのまま 0 を返す。
+     * x が小さいほど交代級数の打ち切りが早く、桁落ちも生じない。
+     */
+    static long double _bessel_small_x(int n, long double x)
+    {
+        //(x/2)^n / n!
+        long double term = 1.0L;
+        for(int i=1; i<=n; ++i) term *= (0.5L*x) / (long double)i;
+        long double sum = term;
+        const long double coeff = -0.25L*x*x;
+        for(int k=0; k<80; ++k){
+            term *= coeff / ( (long double)(k+1) * (long double)(n+k+1) );
+            sum += term;
+            if(std::fabs(term) < std::fabs(sum)*1.0e-21L) break;
+        }
+        return sum;
+    }
+
     //J_0(x) = sum_{k=0}^{\infty} (-1)^k (x/2)^{2k} / (k!)^2
-    //! [ORIG] static long double _BesselJ0Series(long double x)
     static long double _bessel_j0_series(long double x)
     {
         long double term = 1.0L;
@@ -631,7 +627,6 @@ private:
     }
 
     //J_1(x) = (x/2) sum_{k=0}^{\infty} (-1)^k (x/2)^{2k} / (k!(k+1)!)
-    //! [ORIG] static long double _BesselJ1Series(long double x)
     static long double _bessel_j1_series(long double x)
     {
         const long double xh = 0.5L*x;
@@ -647,7 +642,6 @@ private:
     }
 
     //H_k = 1 + 1/2 + ... + 1/k (Harmonic series)
-    //! [ORIG] static long double _NeumannY0Series(long double x)
     static long double _neumann_y0_series(long double x)
     {
         const long double pi = std::acos(-1.0L);
@@ -671,7 +665,6 @@ private:
     //            - (1/pi)(x/2) sum_k [psi(k+1)+psi(k+2)]/(k!(k+1)!) (-x^2/4)^k
     // psi(k+1) = -gamma_E + H_k, psi(k+2) = -gamma_E + H_{k+1}
     // を代入して整理。
-    //! [ORIG] static long double _NeumannY1Series(long double x)
     static long double _neumann_y1_series(long double x)
     {
         const long double pi = std::acos(-1.0L);
@@ -714,7 +707,6 @@ private:
      * \param P_out
      * \param Q_out
      */
-    //! [ORIG] static void _BesselPQ(int n, long double x, long double &P_out, long double &Q_out)
     static void _bessel_pq(
         int n, long double x,
         long double &P_out, long double &Q_out)
@@ -751,7 +743,6 @@ private:
     }
 
     //Bessel: J_n(x) の漸近展開
-    //! [ORIG] static long double _BesselAsymp(int n, long double x)
     static long double _bessel_asymp(int n, long double x)
     {
         const long double pi = std::acos(-1.0L);
@@ -763,7 +754,6 @@ private:
     }
 
     //Neumann: N_n(x) の漸近展開
-    //! [ORIG] static long double _NeumannAsymp(int n, long double x)
     static long double _neumann_asymp(int n, long double x)
     {
         const long double pi = std::acos(-1.0L);
