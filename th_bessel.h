@@ -2,7 +2,9 @@
 #define TH_BESSEL_H
 
 #include <cmath>
+#include <complex>
 #include <stdexcept>
+#include <string>
 
 
 /*!
@@ -15,9 +17,59 @@
  * - Bessel function (half integer order): J_{n+1/2}(x)
  * - Neumann function (integer order): Y_n(x)
  * - Neumann function (half integer order): Y_{n+1/2}(x)
+ * - Hankel function (integer order): H_n^{(1)}(x), H_n^{(2)}(x)
  * - spherical Bessel function: j_l(x)
  * - spherical Neumann function: y_l(x)
+ * - spherical Hankel function: h_l^{(1)}(x), h_l^{(2)}(x)
+ * - derivatives of the spherical functions: j_l'(x), y_l'(x), h_l^{(1,2)'}(x)
  *
+ * =========================================================
+ *  微分の規約
+ * =========================================================
+ * 接尾辞 _deriv を持つ関数が返すのは、すべて引数についての微分である。
+ *
+ *     j_l'(x) = d j_l / dx
+ *
+ * 動径座標 r についての微分が必要な場合は、連鎖律の因子 k を
+ * 呼び出し側で掛けること。
+ *
+ *     d/dr j_l(kr) = k * j_l'(kr)
+ *
+ * 両者は k 倍だけ異なり、混同すると位相シフトが k 倍ずれる。
+ * ThElectronScattering.h の tan(delta_l) の式に k が陽に現れているのは
+ * この連鎖律の分である。
+ *
+ * =========================================================
+ *  [ORIG] 命名規則の変更 (S1)
+ * =========================================================
+ * 特殊関数とその微分形の関数名をスネークケースへ統一した。
+ * 実装本体は変更していない。変更したのは識別子と、それに伴う
+ * 例外メッセージおよびコメントのみである。
+ *
+ *   [ORIG] Bessel              -> sf_bessel
+ *   [ORIG] Neumann             -> sf_neumann
+ *   [ORIG] BesselHalfInt       -> sf_bessel_half_int
+ *   [ORIG] NeumannHalfInt      -> sf_neumann_half_int
+ *   [ORIG] SphBessel           -> sf_sph_bessel
+ *   [ORIG] SphNeumann          -> sf_sph_neumann
+ *   [ORIG] SphBesselDerivative -> sf_sph_bessel_deriv
+ *
+ * private な補助関数も同じ規則に揃えた。
+ *
+ *   [ORIG] _SphBesselSmallX     -> _sph_bessel_small_x
+ *   [ORIG] _SphBesselRecurrence -> _sph_bessel_recurrence
+ *   [ORIG] _BesselJ0Series      -> _bessel_j0_series
+ *   [ORIG] _BesselJ1Series      -> _bessel_j1_series
+ *   [ORIG] _NeumannY0Series     -> _neumann_y0_series
+ *   [ORIG] _NeumannY1Series     -> _neumann_y1_series
+ *   [ORIG] _BesselPQ            -> _bessel_pq
+ *   [ORIG] _BesselAsymp         -> _bessel_asymp
+ *   [ORIG] _NeumannAsymp        -> _neumann_asymp
+ *
+ * 旧名は非推奨の転送エイリアスとしてファイル末尾に残してある。
+ * 既存の呼び出し元 (ThElectronScattering.h, ThMultipleScattering.h,
+ * ThRadialWaveFunc.h, MSPEA/mspea_ms.h, Photoionization/dlg_Bessel_*)
+ * を編集せずに済ませるためであり、新規のコードでは新名を使うこと。
  */
 
 class ThBessel
@@ -40,20 +92,21 @@ public:
      * \param x: argument (x >= 0)
      * \return J_n(x)
      */
-    static long double Bessel(int n, long double x)
+    //! [ORIG] static long double Bessel(int n, long double x)
+    static long double sf_bessel(int n, long double x)
     {
-        if(n<0) return ( (-n % 2 == 0) ? 1.0L : -1.0L ) * Bessel(-n,x);
-        if(x<0.0L) throw std::invalid_argument("ThBessel::Bessel: x < 0");
+        if(n<0) return ( (-n % 2 == 0) ? 1.0L : -1.0L ) * sf_bessel(-n,x);
+        if(x<0.0L) throw std::invalid_argument("ThBessel::sf_bessel: x < 0");
         if(x==0.0L) return (n==0) ? 1.0L : 0.0L;
         long double J_0, J_1;
         if(x < bessel_series_limit){
-            J_0 = _BesselJ0Series(x);
+            J_0 = _bessel_j0_series(x);
             if(n==0) return J_0;
-            J_1 = _BesselJ1Series(x);
+            J_1 = _bessel_j1_series(x);
         }else{
-            J_0 = _BesselAsymp(0,x);
+            J_0 = _bessel_asymp(0,x);
             if(n==0) return J_0;
-            J_1 = _BesselAsymp(1,x);
+            J_1 = _bessel_asymp(1,x);
         }
         if(n==1) return J_1;
         //raising relation: J_{n+1} = (2n/x) * J_{n} - J_{n-1}
@@ -77,19 +130,20 @@ public:
      * \param x
      * \return
      */
-    static long double Neumann(int n, long double x)
+    //! [ORIG] static long double Neumann(int n, long double x)
+    static long double sf_neumann(int n, long double x)
     {
-        if(n<0) return ( (-n % 2 == 0) ? 1.0L : -1.0L ) * Neumann(-n,x);
-        if(x<=0.0L) throw std::invalid_argument("ThBessel::Neumann: x <= 0");
+        if(n<0) return ( (-n % 2 == 0) ? 1.0L : -1.0L ) * sf_neumann(-n,x);
+        if(x<=0.0L) throw std::invalid_argument("ThBessel::sf_neumann: x <= 0");
         long double Y_0, Y_1;
         if(x < bessel_series_limit){
-            Y_0 = _NeumannY0Series(x);
+            Y_0 = _neumann_y0_series(x);
             if(n==0) return Y_0;
-            Y_1 = _NeumannY1Series(x);
+            Y_1 = _neumann_y1_series(x);
         }else{
-            Y_0 = _NeumannAsymp(0,x);
+            Y_0 = _neumann_asymp(0,x);
             if(n==0) return Y_0;
-            Y_1 = _NeumannAsymp(1,x);
+            Y_1 = _neumann_asymp(1,x);
         }
         if(n==1) return Y_1;
         //raising relation: Y_{n+1} = (2n/x) * Y_{n} - Y_{n-1}
@@ -113,17 +167,18 @@ public:
      * \param x
      * \return
      */
-    static long double BesselHalfInt(int n, long double x)
+    //! [ORIG] static long double BesselHalfInt(int n, long double x)
+    static long double sf_bessel_half_int(int n, long double x)
     {
         if(n<0){
-            throw std::invalid_argument("ThBessel::BesselHalfInt: n < 0");
+            throw std::invalid_argument("ThBessel::sf_bessel_half_int: n < 0");
         }
         if(x<0.0L){
-            throw std::invalid_argument("ThBessel::BesselHalfInt: x < 0");
+            throw std::invalid_argument("ThBessel::sf_bessel_half_int: x < 0");
         }
         if(x==0.0L) return 0.0L;
         const long double pi = std::acos(-1.0L);
-        long double ret = std::sqrt(2.0L*x/pi) * SphBessel(n,x);
+        long double ret = std::sqrt(2.0L*x/pi) * sf_sph_bessel(n,x);
         return ret;
     }
 
@@ -137,13 +192,50 @@ public:
      * \param x
      * \return
      */
-    static long double NeumannHalfInt(int n, long double x)
+    //! [ORIG] static long double NeumannHalfInt(int n, long double x)
+    static long double sf_neumann_half_int(int n, long double x)
     {
-        if(n<0) throw std::invalid_argument("ThBessel::NeumannHalfInt: n < 0");
-        if(x<=0.0L) throw std::invalid_argument("ThBessel::NeumannHalfInt: x <= 0");
+        if(n<0) throw std::invalid_argument("ThBessel::sf_neumann_half_int: n < 0");
+        if(x<=0.0L) throw std::invalid_argument("ThBessel::sf_neumann_half_int: x <= 0");
         const long double pi = std::acos(-1.0L);
-        long double ret = std::sqrt(2.0L*x/pi) * SphNeumann(n,x);
+        long double ret = std::sqrt(2.0L*x/pi) * sf_sph_neumann(n,x);
         return ret;
+    }
+
+    // =========================================================
+    // Hankel functions (integer order): H_n^{(1)}(x), H_n^{(2)}(x)
+    // =========================================================
+
+    /*!
+     * \brief Hankel function of the first kind
+     *
+     * H_n^{(1)}(x) = J_n(x) + i Y_n(x)
+     *
+     * 外向き円筒波を表す。Y_n が原点で発散するため x > 0 が必要。
+     *
+     * \param n: degree (integer)
+     * \param x: argument (x > 0)
+     * \return H_n^{(1)}(x)
+     */
+    static std::complex<long double> sf_hankel1(int n, long double x)
+    {
+        return std::complex<long double>(sf_bessel(n,x), sf_neumann(n,x));
+    }
+
+    /*!
+     * \brief Hankel function of the second kind
+     *
+     * H_n^{(2)}(x) = J_n(x) - i Y_n(x)
+     *
+     * 内向き円筒波を表す。実引数に対して H^{(2)} = conj(H^{(1)}) である。
+     *
+     * \param n: degree (integer)
+     * \param x: argument (x > 0)
+     * \return H_n^{(2)}(x)
+     */
+    static std::complex<long double> sf_hankel2(int n, long double x)
+    {
+        return std::complex<long double>(sf_bessel(n,x), -sf_neumann(n,x));
     }
 
     // =========================================================
@@ -159,12 +251,13 @@ public:
      * \param x: argument (x >= 0)
      * \return j_l(x)
      */
-    static long double SphBessel(int l, long double x)
+    //! [ORIG] static long double SphBessel(int l, long double x)
+    static long double sf_sph_bessel(int l, long double x)
     {
-        if(l<0) throw std::invalid_argument("ThBessel::SphBessel: l < 0");
-        if(x<0.0L) throw std::invalid_argument("ThBessel::SphBessel: x < 0");
-        if(x<small_x_threshold) return _SphBesselSmallX(l,x);
-        return _SphBesselRecurrence(l,x);
+        if(l<0) throw std::invalid_argument("ThBessel::sf_sph_bessel: l < 0");
+        if(x<0.0L) throw std::invalid_argument("ThBessel::sf_sph_bessel: x < 0");
+        if(x<small_x_threshold) return _sph_bessel_small_x(l,x);
+        return _sph_bessel_recurrence(l,x);
     }
 
     // =========================================================
@@ -178,10 +271,11 @@ public:
      * \param x: argument (x >= 0)
      * \return y_l(x)
      */
-    static long double SphNeumann(int l, long double x)
+    //! [ORIG] static long double SphNeumann(int l, long double x)
+    static long double sf_sph_neumann(int l, long double x)
     {
-        if(l<0) throw std::invalid_argument("ThBessel::SphNeumann: l < 0");
-        if(x<=0.0L) throw std::invalid_argument("ThBessel::SphNeumann: x <= 0");
+        if(l<0) throw std::invalid_argument("ThBessel::sf_sph_neumann: l < 0");
+        if(x<=0.0L) throw std::invalid_argument("ThBessel::sf_sph_neumann: x <= 0");
         long double y_0 = -std::cos(x) / x;
         if(l==0) return y_0;
         long double y_1 = -std::cos(x) / (x*x) - std::sin(x) / x;
@@ -200,19 +294,179 @@ public:
     // Derivatives of the spherical Bessel functions j_l(x)
     // =========================================================
 
-    static long double SphBesselDerivative(int l, long double x)
+    /*!
+     * \brief 球Bessel関数の引数微分 j_l'(x) = d j_l / dx
+     *
+     * 漸化式: j_0'(x) = -j_1(x),  j_l'(x) = j_{l-1}(x) - (l+1)/x * j_l(x)
+     *
+     * j_l は原点で正則なので x -> 0 の極限値を返せる。
+     * 球Neumann側 (sf_sph_neumann_deriv) は y_l が原点で発散するため
+     * 同じ扱いができず、例外を投げる。この非対称性は関数の性質の差に由来する。
+     *
+     * 返すのは引数微分である。r 微分が必要なら k を掛けること。
+     *
+     * \param l: degree   (l >= 0)
+     * \param x: argument
+     * \return j_l'(x)
+     */
+    //! [ORIG] static long double SphBesselDerivative(int l, long double x)
+    static long double sf_sph_bessel_deriv(int l, long double x)
     {
         if(l<0){
-            throw std::invalid_argument("ThBessel::SphBesselDerivative: l < 0");
+            throw std::invalid_argument("ThBessel::sf_sph_bessel_deriv: l < 0");
         }
         if(x<=0.0L){
             //x->0 の極限: j_0'(0) = 0,  j_1'(0) = 1/3,  j_l'(0) = 0 (l >= 2)
             return (l==1) ? (1.0L/3.0L) : 0.0L;
         }
-        if(l==0) return -SphBessel(1,x);
-        long double ret = SphBessel(l-1,x) - (long double)(l+1)/x*SphBessel(l,x);
+        if(l==0) return -sf_sph_bessel(1,x);
+        long double ret = sf_sph_bessel(l-1,x) - (long double)(l+1)/x*sf_sph_bessel(l,x);
         return ret;
     }
+
+    // =========================================================
+    // Derivatives of the spherical Neumann functions y_l(x)
+    // =========================================================
+
+    /*!
+     * \brief 球Neumann関数の引数微分 y_l'(x) = d y_l / dx
+     *
+     * 漸化式: y_0'(x) = -y_1(x),  y_l'(x) = y_{l-1}(x) - (l+1)/x * y_l(x)
+     * 球Bessel関数と同じ形である。
+     *
+     * y_l は原点で発散するため x <= 0 は受け付けない。
+     * sf_sph_neumann と規約を揃えて invalid_argument を投げる。
+     *
+     * 小さい x では y_l(x) ~ -(2l-1)!! / x^{l+1},
+     * y_l'(x) ~ (l+1)(2l-1)!! / x^{l+2} と急増する。
+     * 上昇漸化式は小さい x で第1項が支配するため桁落ちは起きず、
+     * 問題になるのは精度ではなくオーバーフローのみである。
+     * long double の上限 1.19e4932 に対し l = 4 で発散するのは
+     * x < 1e-986 程度であり、通常の利用では到達しない。
+     * 以下の isfinite 検査は、大きな l と極小 x の誤用に対する保険であり、
+     * inf や NaN を黙って返して呼び出し元の遠くで破綻させないためのものである。
+     *
+     * 返すのは引数微分である。r 微分が必要なら k を掛けること。
+     *
+     * \param l: degree   (l >= 0)
+     * \param x: argument (x > 0)
+     * \return y_l'(x)
+     */
+    static long double sf_sph_neumann_deriv(int l, long double x)
+    {
+        if(l<0){
+            throw std::invalid_argument("ThBessel::sf_sph_neumann_deriv: l < 0");
+        }
+        if(x<=0.0L){
+            throw std::invalid_argument("ThBessel::sf_sph_neumann_deriv: x <= 0");
+        }
+        long double ret;
+        if(l==0){
+            ret = -sf_sph_neumann(1,x);
+        }else{
+            ret = sf_sph_neumann(l-1,x) - (long double)(l+1)/x*sf_sph_neumann(l,x);
+        }
+        if(!std::isfinite(ret)){
+            throw std::overflow_error(
+                "ThBessel::sf_sph_neumann_deriv: overflow at l=" + std::to_string(l)
+                + ", x=" + std::to_string((double)x));
+        }
+        return ret;
+    }
+
+    // =========================================================
+    // Spherical Hankel functions: h_l^{(1)}(x), h_l^{(2)}(x)
+    // =========================================================
+
+    /*!
+     * \brief 球Hankel関数 (第1種) h_l^{(1)}(x) = j_l(x) + i y_l(x)
+     *
+     * 遠方で exp(ikr)/r の外向き球面波に漸近する。
+     * Photoionization.tex の RadialWaveFunc_4 で
+     * R_l^out = A_l h_l^{(1)}(kr) + B_l h_l^{(2)}(kr) として使う形である。
+     *
+     * 閉形式の例:
+     *   h_0^{(1)}(x) = -i exp(ix) / x
+     *   h_1^{(1)}(x) = -exp(ix)/x * (1 + i/x)
+     *
+     * \param l: degree   (l >= 0)
+     * \param x: argument (x > 0)
+     * \return h_l^{(1)}(x)
+     */
+    static std::complex<long double> sf_sph_hankel1(int l, long double x)
+    {
+        return std::complex<long double>(sf_sph_bessel(l,x), sf_sph_neumann(l,x));
+    }
+
+    /*!
+     * \brief 球Hankel関数 (第2種) h_l^{(2)}(x) = j_l(x) - i y_l(x)
+     *
+     * 遠方で exp(-ikr)/r の内向き球面波に漸近する。
+     * 実引数に対して h^{(2)} = conj(h^{(1)}) が厳密に成り立つ。
+     *
+     * \param l: degree   (l >= 0)
+     * \param x: argument (x > 0)
+     * \return h_l^{(2)}(x)
+     */
+    static std::complex<long double> sf_sph_hankel2(int l, long double x)
+    {
+        return std::complex<long double>(sf_sph_bessel(l,x), -sf_sph_neumann(l,x));
+    }
+
+    /*!
+     * \brief 球Hankel関数 (第1種) の引数微分 h_l^{(1)'}(x) = j_l'(x) + i y_l'(x)
+     *
+     * 返すのは引数微分である。r 微分が必要なら k を掛けること。
+     * Photoionization.tex の RadialWaveFunc_5
+     *   exp(2 i delta_l) = -[gamma_l h^{(2)} - k h^{(2)'}] / [gamma_l h^{(1)} - k h^{(1)'}]
+     * における h^{(1)'} がこれにあたる。式に k が陽に現れるのは連鎖律の分である。
+     *
+     * \param l: degree   (l >= 0)
+     * \param x: argument (x > 0)
+     * \return h_l^{(1)'}(x)
+     */
+    static std::complex<long double> sf_sph_hankel1_deriv(int l, long double x)
+    {
+        return std::complex<long double>(sf_sph_bessel_deriv(l,x),
+                                         sf_sph_neumann_deriv(l,x));
+    }
+
+    /*!
+     * \brief 球Hankel関数 (第2種) の引数微分 h_l^{(2)'}(x) = j_l'(x) - i y_l'(x)
+     *
+     * 返すのは引数微分である。r 微分が必要なら k を掛けること。
+     * 実引数に対して h^{(2)'} = conj(h^{(1)'}) が厳密に成り立つ。
+     *
+     * \param l: degree   (l >= 0)
+     * \param x: argument (x > 0)
+     * \return h_l^{(2)'}(x)
+     */
+    static std::complex<long double> sf_sph_hankel2_deriv(int l, long double x)
+    {
+        return std::complex<long double>(sf_sph_bessel_deriv(l,x),
+                                         -sf_sph_neumann_deriv(l,x));
+    }
+
+    // =========================================================
+    // [ORIG] 旧名 (非推奨)
+    // =========================================================
+    // 既存の呼び出し元を編集せずに済ませるための転送エイリアスである。
+    // 新規のコードでは上のスネークケース名を使うこと。
+
+    //! [ORIG] deprecated: use sf_bessel
+    static long double Bessel(int n, long double x){ return sf_bessel(n,x); }
+    //! [ORIG] deprecated: use sf_neumann
+    static long double Neumann(int n, long double x){ return sf_neumann(n,x); }
+    //! [ORIG] deprecated: use sf_bessel_half_int
+    static long double BesselHalfInt(int n, long double x){ return sf_bessel_half_int(n,x); }
+    //! [ORIG] deprecated: use sf_neumann_half_int
+    static long double NeumannHalfInt(int n, long double x){ return sf_neumann_half_int(n,x); }
+    //! [ORIG] deprecated: use sf_sph_bessel
+    static long double SphBessel(int l, long double x){ return sf_sph_bessel(l,x); }
+    //! [ORIG] deprecated: use sf_sph_neumann
+    static long double SphNeumann(int l, long double x){ return sf_sph_neumann(l,x); }
+    //! [ORIG] deprecated: use sf_sph_bessel_deriv
+    static long double SphBesselDerivative(int l, long double x){ return sf_sph_bessel_deriv(l,x); }
 
 
 
@@ -235,7 +489,8 @@ private:
     //--- Taylor 展開 (x が小さいとき) ---
     //j_l(x) = x^l / (2l+1)!! * \sum_{k=0}^{N} (-x^2/2)^k / (k! * prod_{i=1}^{k}(2l+2i+1))
     //x < 0.1 において30項いないで 10e-20 精度まで収束
-    static long double _SphBesselSmallX(int l, long double x)
+    //! [ORIG] static long double _SphBesselSmallX(int l, long double x)
+    static long double _sph_bessel_small_x(int l, long double x)
     {
         //(2l+1)!!
         long double ddf = 1.0L;
@@ -254,7 +509,8 @@ private:
 
     //--- 上昇漸化式 (x > l+1/2 のとき安定) ---
     //j_{l+1}(x) = (2l+1)/x * j_l(x) - j_{l-1}(x)
-    static long double _SphBesselRecurrence(int l, long double x)
+    //! [ORIG] static long double _SphBesselRecurrence(int l, long double x)
+    static long double _sph_bessel_recurrence(int l, long double x)
     {
         long double j0 = std::sin(x)/x;
         if(l==0) return j0;
@@ -274,7 +530,8 @@ private:
     //--------------------------------------------------------
 
     //J_0(x) = sum_{k=0}^{\infty} (-1)^k (x/2)^{2k} / (k!)^2
-    static long double _BesselJ0Series(long double x)
+    //! [ORIG] static long double _BesselJ0Series(long double x)
+    static long double _bessel_j0_series(long double x)
     {
         long double term = 1.0L;
         long double sum  = 1.0L;
@@ -288,7 +545,8 @@ private:
     }
 
     //J_1(x) = (x/2) sum_{k=0}^{\infty} (-1)^k (x/2)^{2k} / (k!(k+1)!)
-    static long double _BesselJ1Series(long double x)
+    //! [ORIG] static long double _BesselJ1Series(long double x)
+    static long double _bessel_j1_series(long double x)
     {
         const long double xh = 0.5L*x;
         long double term = xh;
@@ -303,7 +561,8 @@ private:
     }
 
     //H_k = 1 + 1/2 + ... + 1/k (Harmonic series)
-    static long double _NeumannY0Series(long double x)
+    //! [ORIG] static long double _NeumannY0Series(long double x)
+    static long double _neumann_y0_series(long double x)
     {
         const long double pi = std::acos(-1.0L);
         const long double coeff = -0.25L*x*x;
@@ -326,7 +585,8 @@ private:
     //            - (1/pi)(x/2) sum_k [psi(k+1)+psi(k+2)]/(k!(k+1)!) (-x^2/4)^k
     // psi(k+1) = -gamma_E + H_k, psi(k+2) = -gamma_E + H_{k+1}
     // を代入して整理。
-    static long double _NeumannY1Series(long double x)
+    //! [ORIG] static long double _NeumannY1Series(long double x)
+    static long double _neumann_y1_series(long double x)
     {
         const long double pi = std::acos(-1.0L);
         const long double xh = 0.5L*x;
@@ -368,7 +628,8 @@ private:
      * \param P_out
      * \param Q_out
      */
-    static void _BesselPQ(
+    //! [ORIG] static void _BesselPQ(int n, long double x, long double &P_out, long double &Q_out)
+    static void _bessel_pq(
         int n, long double x,
         long double &P_out, long double &Q_out)
     {
@@ -404,22 +665,24 @@ private:
     }
 
     //Bessel: J_n(x) の漸近展開
-    static long double _BesselAsymp(int n, long double x)
+    //! [ORIG] static long double _BesselAsymp(int n, long double x)
+    static long double _bessel_asymp(int n, long double x)
     {
         const long double pi = std::acos(-1.0L);
         long double P, Q;
-        _BesselPQ(n, x, P, Q);
+        _bessel_pq(n, x, P, Q);
         const long double chi = x - (long double)n * 0.5L * pi - 0.25L * pi;
         long double ret = std::sqrt(2.0L/(pi*x)) * (P*std::cos(chi) - Q*std::sin(chi));
         return ret;
     }
 
     //Neumann: N_n(x) の漸近展開
-    static long double _NeumannAsymp(int n, long double x)
+    //! [ORIG] static long double _NeumannAsymp(int n, long double x)
+    static long double _neumann_asymp(int n, long double x)
     {
         const long double pi = std::acos(-1.0L);
         long double P, Q;
-        _BesselPQ(n, x, P, Q);
+        _bessel_pq(n, x, P, Q);
         const long double chi = x - (long double)n * 0.5L * pi - 0.25L * pi;
         long double ret = std::sqrt(2.0L/(pi*x)) * (P*std::sin(chi) + Q*std::cos(chi));
         return ret;
