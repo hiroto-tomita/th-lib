@@ -120,9 +120,12 @@ public:
 
         // 自由解への整合
         const long double ka  = kk * a;
-        const long double jl  = ThBessel::SphBessel(l, ka);
-        const long double yl  = ThBessel::SphNeumann(l, ka);
-        const long double jlp = ThBessel::SphBesselDerivative(l, ka);
+        // [ORIG] const long double jl  = ThBessel::SphBessel(l, ka);
+        const long double jl  = ThBessel::sf_sph_bessel(l, ka);
+        // [ORIG] const long double yl  = ThBessel::SphNeumann(l, ka);
+        const long double yl  = ThBessel::sf_sph_neumann(l, ka);
+        // [ORIG] const long double jlp = ThBessel::SphBesselDerivative(l, ka);
+        const long double jlp = ThBessel::sf_sph_bessel_deriv(l, ka);
         const long double ylp = SphNeumannDerivative(l, ka);
 
         const long double num = gamma * jl - kk * jlp;
@@ -216,9 +219,12 @@ private:
     static long double SphNeumannDerivative(int l, long double x)
     {
         if(l < 0) throw std::invalid_argument("ThElectronScattering::SphNeumannDerivative: l < 0");
-        if(l == 0) return -ThBessel::SphNeumann(1, x);
-        return ThBessel::SphNeumann(l - 1, x)
-               - static_cast<long double>(l + 1) / x * ThBessel::SphNeumann(l, x);
+        // [ORIG] if(l == 0) return -ThBessel::SphNeumann(1, x);
+        if(l == 0) return -ThBessel::sf_sph_neumann(1, x);
+        // [ORIG] return ThBessel::SphNeumann(l - 1, x)
+        return ThBessel::sf_sph_neumann(l - 1, x)
+               // [ORIG] - static_cast<long double>(l + 1) / x * ThBessel::SphNeumann(l, x);
+               - static_cast<long double>(l + 1) / x * ThBessel::sf_sph_neumann(l, x);
     }
 };
 

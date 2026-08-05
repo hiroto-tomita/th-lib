@@ -11,7 +11,7 @@
  * @brief 水素様原子の動径波動関数および動径行列要素の計算
  *
  * th_Laguerre.h (ThLaguerre::AssocLaguerre) および
- * th_Bessel.h (ThBessel::SphBessel) を用いて以下を実装する:
+ * th_Bessel.h (ThBessel::sf_sph_bessel) を用いて以下を実装する:
  *
  *   1. HydrogenBound   -- 水素様束縛状態動径波動関数 R_{nl}(r)
  *   2. SphericalBessel -- 球 Bessel 関数 j_l(x) のラッパー
@@ -47,7 +47,7 @@ public:
         long double r, long double Z_eff = 1.0L);
 
     /*!
-     * \brief 球 Bessel 関数 j_l(x) を計算する（ThBessel::SphBessel のラッパー）。
+     * \brief 球 Bessel 関数 j_l(x) を計算する（ThBessel::sf_sph_bessel のラッパー）。
      *
      * \param l 次数 (l >= 0)
      * \param x 引数 (x >= 0)
@@ -117,7 +117,8 @@ inline long double ThRadialWaveFunc::HydrogenBound(
 
 inline long double ThRadialWaveFunc::SphericalBessel(int l, long double x)
 {
-    return ThBessel::SphBessel(l, x);
+    // [ORIG] return ThBessel::SphBessel(l, x);
+    return ThBessel::sf_sph_bessel(l, x);
 }
 
 inline long double ThRadialWaveFunc::RadialMatrixElement(
@@ -130,7 +131,8 @@ inline long double ThRadialWaveFunc::RadialMatrixElement(
     // Simpson 法: sum = f(x_0) + 4f(x_1) + 2f(x_2) + ... + 4f(x_{N-1}) + f(x_N)
     auto integrand = [&](long double r) -> long double {
         if(r == 0.0L) return 0.0L;
-        return ThBessel::SphBessel(lp, k * r)
+        // [ORIG] return ThBessel::SphBessel(lp, k * r)
+        return ThBessel::sf_sph_bessel(lp, k * r)
                * r
                * HydrogenBound(n, l, r, Z_eff)
                * r * r;

@@ -169,8 +169,10 @@ public:
     {
         VecC h(lmax + 1);
         for(int l = 0; l <= lmax; ++l){
-            const double j = static_cast<double>(ThBessel::SphBessel (l, (long double)x));
-            const double y = static_cast<double>(ThBessel::SphNeumann(l, (long double)x));
+            // [ORIG] const double j = static_cast<double>(ThBessel::SphBessel (l, (long double)x));
+            const double j = static_cast<double>(ThBessel::sf_sph_bessel (l, (long double)x));
+            // [ORIG] const double y = static_cast<double>(ThBessel::SphNeumann(l, (long double)x));
+            const double y = static_cast<double>(ThBessel::sf_sph_neumann(l, (long double)x));
             h(l) = Cplx(j, y);
         }
         return h;
