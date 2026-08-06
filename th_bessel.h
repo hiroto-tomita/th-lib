@@ -125,35 +125,32 @@ public:
     {
         if(nmax<0) throw std::invalid_argument("ThBessel::sf_bessel: nmax < 0");
         if(x<0.0L) throw std::invalid_argument("ThBessel::sf_bessel: x < 0");
-        out.assign((std::size_t)nmax + 1, 0.0L);
-        if(x==0.0L){
-            out[0] = 1.0L;   //J_0(0)=1、それ以外は0
+        out.assign((std::size_t)nmax+1, 0.0L);
+        if(x==0.0L) { out[0] = 1.0L; return; }  //J_0(0)=1、それ以外は0
+        long double J_0, J_1;
+        if(x < bessel_series_limit){
+            J_0 = _bessel_j0_series(x);
+            J_1 = _bessel_j1_series(x);
         }else{
-            long double J_0, J_1;
-            if(x < bessel_series_limit){
-                J_0 = _bessel_j0_series(x);
-                J_1 = _bessel_j1_series(x);
-            }else{
-                J_0 = _bessel_asymp(0,x);
-                J_1 = _bessel_asymp(1,x);
-            }
-            out[0] = J_0;
-            if(nmax>=1){
-                out[1] = J_1;
-                if(nmax>=2){
-                    if(x < bessel_small_x_threshold){
-                        for(int n=2; n<=nmax; ++n) out[(std::size_t)n] = _bessel_small_x(n,x);
-                    }else if((long double)nmax >= x){
-                        _bessel_downward_all(nmax, x, J_0, J_1, out);
-                    }else{
-                        //raising relation: J_{n+1} = (2n/x) * J_{n} - J_{n-1}
-                        long double Jp = J_0, Jc = J_1;
-                        for(int n=2; n<=nmax; ++n){
-                            const long double J_l = (2.0L*(long double)(n-1)/x) * Jc - Jp;
-                            out[(std::size_t)n] = J_l;
-                            Jp = Jc;
-                            Jc = J_l;
-                        }
+            J_0 = _bessel_asymp(0,x);
+            J_1 = _bessel_asymp(1,x);
+        }
+        out[0] = J_0;
+        if(nmax>=1){
+            out[1] = J_1;
+            if(nmax>=2){
+                if(x < bessel_small_x_threshold){
+                    for(int n=2; n<=nmax; ++n) out[(std::size_t)n] = _bessel_small_x(n,x);
+                }else if((long double)nmax >= x){
+                    _bessel_downward_all(nmax, x, J_0, J_1, out);
+                }else{
+                    //raising relation: J_{n+1} = (2n/x) * J_{n} - J_{n-1}
+                    long double Jp = J_0, Jc = J_1;
+                    for(int n=2; n<=nmax; ++n){
+                        const long double J_l = (2.0L*(long double)(n-1)/x) * Jc - Jp;
+                        out[(std::size_t)n] = J_l;
+                        Jp = Jc;
+                        Jc = J_l;
                     }
                 }
             }
@@ -688,7 +685,7 @@ private:
      * 低次の要素を零点近傍で相対精度よく必要とする場合は、その次数までを
      * lmax に指定して別に呼ぶこと。
      *
-     * この性質は Miller 法に固有であり、回避するには低次側を上昇経路で
+     * この性質はMiller法に固有であり、回避するには低次側を上昇経路で
      * 別に埋める必要がある。そうすると配列全体で3項漸化式が厳密に
      * 成り立つという性質 (sf_sph_bessel の説明を参照) が接続点で崩れる。
      */
