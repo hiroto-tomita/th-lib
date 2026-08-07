@@ -12,6 +12,24 @@
  *     E = k^2 / 2,   k = sqrt(2E)   [Bohr^-1]
  *
  * =========================================================
+ *  数値型
+ * =========================================================
+ * 本ヘッダの演算はすべて long double で行う。積分点 r、刻み h、波数 k、
+ * 状態ベクトル (u, u') のいずれにも double を経由させない。
+ * MinGW x86_64 の long double は x87 拡張倍精度 (仮数64ビット、
+ * eps = 1.084e-19) であり、double (仮数53ビット、eps = 2.220e-16) より
+ * 3.4桁細かい。ThAtomicPotential の a_bohr、r_bohr、V_hartree、GetV は
+ * すでに long double なので、r と h だけを double にすると鎖の途中に
+ * 1箇所だけ粗い関節が入ることになる。
+ *
+ * ただし到達可能な精度の実効上限を決めているのは型ではなく、
+ * ThAtomicPotential::GetV の区分線形補間 (r 等間隔、既定2000点) である。
+ * S行列 exp(2 i delta_l) の誤差でおよそ 1e-7 の下限が残る。
+ * long double 化はこの下限を下げない。下げるのは補間方式の改良である。
+ * 型を揃える目的は精度そのものではなく、丸めの発生位置を決定的にして、
+ * 下記の評価点が a を跨ぐか否かが型の混在で左右されないようにすることにある。
+ *
+ * =========================================================
  *  解く方程式
  * =========================================================
  * u_l(r) = r R_l(r) に対する動径 Schrodinger 方程式を積分する。
@@ -28,6 +46,22 @@
  *     u_l(r0) = r0^{l+1},   u_l'(r0) = (l+1) r0^l
  *
  * とする。全体のスケールは対数微分に効かないので任意でよい。
+ * 級数の次数を上げて初期値の精度を上げる方法は Frobenius-method.md にある。
+ * r0 = 0 から始めることはできない。l >= 1 では状態ベクトルがゼロベクトルに
+ * なり線形斉次方程式の不動点となるうえ、遠心項 l(l+1)/r^2 が発散する。
+ *
+ * =========================================================
+ *  積分区間の右端
+ * =========================================================
+ * 積分区間は [r0, a] であり、最終ステップの k4 段の評価点は厳密に a とする。
+ * 刻みを h = (a - r0)/n_step として評価点を r0 + i h で作ると、丸めにより
+ * 最終ステップの右端が a を 1 ulp 超えることがある。ThAtomicPotential::GetV は
+ * r > a_bohr で 0 を返すため、超えた瞬間に 2V(a) が k4 の重み h/6 のまま
+ * 丸ごと脱落し、gamma_l が (h/6)|U(a)| だけずれる。切断クーロンなら
+ * (h/6)(2Z/a) である。既定の n_step = 4000 でも発現し、S行列で 1e-3 級の
+ * 誤差になる。そこで最終ステップの右端だけを a に固定する。
+ * RK4 は一段法なので刻みが一様である必要はなく、最終刻みが他と 1e-18 相対で
+ * 異なっても打ち切り誤差の次数は変わらない。
  *
  * =========================================================
  *  マフィンティン半径での整合
@@ -69,6 +103,29 @@
  * ここで atan2 ではなく atan(N/D) を使うのはそのためである。
  * atan2 は D < 0 のとき主値から pi ずれた分枝を返す。
  *
+ * 主値表現には限界がある。Levinson の定理により delta_l(k -> 0) は束縛状態の
+ * 個数の pi 倍に近づくので、強い引力では |delta_l| が pi/2 を超える。
+ * atan の値域は (-pi/2, pi/2) なので、この場合の戻り値は真の delta_l から
+ * pi の整数倍だけずれる。k を連続に振って追跡する用途や、部分波和で位相の
+ * 絶対値が要る用途では ComputeExp2iDeltaAtL を使うこと。
+ *
+ * =========================================================
+ *  状態の持ち方
+ * =========================================================
+ * 本クラスは delta_l を保持しない。位相シフトは戻り値として返すだけであり、
+ * 溜めたい場合は呼び出し側が持つ。
+ *
+ * 保持するのは計算過程 (RK4 の各ステップにおける r、u_l、u_l') のみである。
+ * 位相シフトそのものには不要だが、動径関数を描く経路が同じ積分を二重に
+ * 実装せずに済むようにするためである (CLAUDE.md 第15節2項)。
+ * 記録するか否かは save_profile で指定する。false のときは追記が走らないので
+ * 実行時費用は無視できる。ただし std::vector::clear() は容量を返さないため、
+ * 一度 true で呼んだインスタンスは、その後 false で呼んでもインスタンスの
+ * 寿命が尽きるまで確保済みメモリを保持する。解放したい場合は破棄すること。
+ *
+ * 状態を持つため、1つのインスタンスを複数スレッドから同時に使ってはならない。
+ * スレッドごとにインスタンスを作ること。
+ *
  * =========================================================
  *  依存
  * =========================================================
@@ -99,9 +156,9 @@ public:
     };
 
     /*!
-     * \brief RK4 の各ステップにおける (r, u_l, u_l') の記録。
+     * \brief RK4の各ステップにおける (r, u_l, u_l') の記録。
      *
-     * 要素数は Nstep+1 で、先頭が r0 の初期条件、末尾が a における値である。
+     * 要素数は n_step+1 で、先頭が r0 の初期条件、末尾が a における値である。
      * 動径関数の可視化に用いる。R_l(r) = u_l(r)/r で戻せる。
      */
     struct Profile
@@ -109,10 +166,108 @@ public:
         std::vector<long double> r;    //!< 積分点 [Bohr]
         std::vector<long double> u;    //!< u_l(r)
         std::vector<long double> du;   //!< u_l'(r)
-
         void clear() { r.clear(); u.clear(); du.clear(); }
         std::size_t size() const { return r.size(); }
     };
+
+    // =========================================================
+    // 位相シフト
+    // =========================================================
+
+    /*!
+     * \brief 単一の l について位相シフト delta_l を実数形で求める。
+     *
+     * 球内解を r0 から a まで RK4 で積分して a における対数微分
+     * gamma_l = u_l'(a)/u_l(a) - 1/a を求め、自由解へ整合させる。
+     *
+     *     tan(delta_l) = [gamma_l j_l(ka) - k j_l'(ka)]
+     *                  / [gamma_l y_l(ka) - k y_l'(ka)]
+     *                  = N / D
+     *
+     * 戻り値は atan の主値であり [-pi/2, pi/2] に入る。分枝の議論と
+     * Levinson の定理による限界はファイル冒頭を参照。
+     * D = 0 は共鳴 delta_l = +-pi/2 にあたるので、|D| < 1e-300 のときは
+     * N の符号に応じて +-pi/2 を返す。閾値の根拠は _matching_nd を参照。
+     *
+     * save_profile が真なら計算過程を内部に保持する。GetProfile() で取り出す。
+     * 呼び出しのたびに保持内容は破棄される。例外を送出した場合も破棄済みである。
+     *
+     * 引数の検証は LogDerivative が行う。違反時は std::invalid_argument を
+     * 送出し、球Bessel関数の評価には到達しない。
+     *
+     * \param pot          原子ポテンシャル (原子単位、マフィンティン)。
+     *                     a_bohr > 0 かつ a_bohr > r0 を満たすこと
+     * \param l            軌道量子数 (l >= 0)
+     * \param k            光電子の波数 [Bohr^-1] (k > 0)。E = k^2/2
+     * \param r0           積分開始点 [Bohr] (0 < r0 < a_bohr)
+     * \param n_step       RK4 ステップ数 (n_step >= 1)
+     * \param save_profile 真なら各ステップの (r, u_l, u_l') を保持する
+     * \return delta_l [rad]。主値 [-pi/2, pi/2]
+     */
+    long double ComputePhaseShiftAtL(
+        const ThAtomicPotential &pot,
+        int l,
+        long double k,
+        long double r0 = 1.0e-4L,
+        int n_step = 4000,
+        bool save_profile = false)
+    {
+        const long double gamma = LogDerivative(pot, l, k, r0, n_step, save_profile);
+
+        long double N, D;
+        _matching_nd(gamma, k, pot.a_bohr, l, N, D);
+        if(std::fabs(D) < 1.0e-300L){          //共鳴。delta_l = +-pi/2
+            const long double half_pi = std::acos(-1.0L) * 0.5L;
+            return (N >= 0.0L) ? half_pi : -half_pi;
+        }
+        return std::atan(N / D);
+    }
+
+    /*!
+     * \brief 単一の l について exp(2 i delta_l) を Hankel 形で求める。
+     *
+     * gamma_l までは ComputePhaseShiftAtL と同一の経路を通る。整合条件を
+     * 外向き・内向き球面波の比として書くと、同じ N と D を用いて
+     *
+     *     exp(2 i delta_l) = -[gamma_l h^(2) - k h^(2)'] / [gamma_l h^(1) - k h^(1)']
+     *                      = -(N - iD) / (N + iD)
+     *
+     * となる。delta_l -> delta_l + pi で不変なので分枝の選択を要しない。
+     * |delta_l| が pi/2 を超えうる場合はこちらを使う。
+     *
+     * N = D = 0 は自由解と球内解が独立に消える場合で、物理的な入力では
+     * 起きない。起きた場合は std::invalid_argument を送出する。
+     *
+     * save_profile と引数検証の扱いは ComputePhaseShiftAtL と同じである。
+     *
+     * \param pot          原子ポテンシャル (原子単位、マフィンティン)。
+     *                     a_bohr > 0 かつ a_bohr > r0 を満たすこと
+     * \param l            軌道量子数 (l >= 0)
+     * \param k            光電子の波数 [Bohr^-1] (k > 0)。E = k^2/2
+     * \param r0           積分開始点 [Bohr] (0 < r0 < a_bohr)
+     * \param n_step       RK4 ステップ数 (n_step >= 1)
+     * \param save_profile 真なら各ステップの (r, u_l, u_l') を保持する
+     * \return exp(2 i delta_l)。絶対値は1である
+     */
+    std::complex<long double> ComputeExp2iDeltaAtL(
+        const ThAtomicPotential &pot,
+        int l,
+        long double k,
+        long double r0 = 1.0e-4L,
+        int n_step = 4000,
+        bool save_profile = false)
+    {
+        const long double gamma = LogDerivative(pot, l, k, r0, n_step, save_profile);
+
+        long double N, D;
+        _matching_nd(gamma, k, pot.a_bohr, l, N, D);
+        if(N == 0.0L && D == 0.0L){
+            throw std::invalid_argument("ThPhaseShift::ComputeExp2iDeltaAtL: N = D = 0");
+        }
+        const std::complex<long double> num(N, -D);
+        const std::complex<long double> den(N,  D);
+        return -num / den;
+    }
 
     // =========================================================
     // 対数微分 gamma_l
@@ -121,184 +276,138 @@ public:
     /*!
      * \brief 球内解を RK4 で積分し、a における R_l の対数微分 gamma_l を返す。
      *
-     * gamma_l = u_l'(a)/u_l(a) - 1/a
+     *     gamma_l = u_l'(a)/u_l(a) - 1/a
+     *
+     * 積分区間は [r0, a] で、最終ステップの右端は厳密に a に固定する。
+     * 理由はファイル冒頭の「積分区間の右端」を参照。
      *
      * u_l(a) が節点に一致すると gamma_l は発散する。|u_l(a)| < 1e-300 のとき
-     * 1e+30 を返して打ち切る。この保護に掛かった場合、tan(delta_l) は
-     * j_l(ka)/y_l(ka) に漸近し、delta_l は有限の値へ収束する。
+     * 1e+30 を返して打ち切る。1e-300 は long double の最小正規化数 3.36e-4932 に
+     * 対して十分大きく、u'/u のオーバーフローを起こしうる領域を切り出す値である。
+     * 1e+30 は ka = O(1) から O(10) における j_l、y_l、k j_l'、k y_l' の
+     * 大きさ O(1) に対して30桁支配的であり、tan(delta_l) = N/D の gamma_l 項が
+     * 他項を long double の精度内で完全に覆う。したがって
+     * tan(delta_l) は j_l(ka)/y_l(ka) に漸近し、delta_l は有限の値へ収束する。
+     * これは剛体球散乱の極限にあたる。
      *
-     * \param pot    原子ポテンシャル (原子単位、マフィンティン)
-     * \param k      波数 [Bohr^-1]
-     * \param l      軌道量子数
-     * \param r0     積分開始点 [Bohr]
-     * \param Nstep  RK4 ステップ数
-     * \param prof   [out] 非 nullptr なら各ステップの (r, u, u') を記録する
+     * profile_ は引数検証より前に破棄する。例外を送出した場合も、直前の
+     * 呼び出しの内容が GetProfile() から読めることはない。
+     *
+     * \param pot          原子ポテンシャル (原子単位、マフィンティン)。
+     *                     a_bohr > 0 かつ a_bohr > r0 を満たすこと
+     * \param l            軌道量子数 (l >= 0)
+     * \param k            波数 [Bohr^-1] (k > 0)
+     * \param r0           積分開始点 [Bohr] (0 < r0 < a_bohr)
+     * \param n_step       RK4 ステップ数 (n_step >= 1)
+     * \param save_profile 真なら各ステップの (r, u, u') を保持する
      * \return gamma_l [Bohr^-1]
      */
-    static long double LogDerivative(const ThAtomicPotential &pot,
-                                     double k, int l, double r0, int Nstep,
-                                     Profile *prof = nullptr)
+    long double LogDerivative(
+        const ThAtomicPotential &pot,
+        int l,
+        long double k,
+        long double r0,
+        int n_step,
+        bool save_profile = false)
     {
-        if(l < 0)
-            throw std::invalid_argument("ThPhaseShift::LogDerivative: l < 0");
-        if(Nstep < 1)
-            throw std::invalid_argument("ThPhaseShift::LogDerivative: Nstep < 1");
+        profile_.clear();
 
-        const long double a   = pot.a_bohr;
-        const long double r0L = static_cast<long double>(r0);
-        if(a <= r0L)
-            throw std::invalid_argument("ThPhaseShift::LogDerivative: a_bohr <= r0");
+        if(l < 0) {throw std::invalid_argument("ThPhaseShift::LogDerivative: l < 0");}
+        if(k <= 0.0L) {throw std::invalid_argument("ThPhaseShift::LogDerivative: k <= 0");}
+        if(r0 <= 0.0L) {throw std::invalid_argument("ThPhaseShift::LogDerivative: r0 <= 0");}
+        if(n_step < 1) {throw std::invalid_argument("ThPhaseShift::LogDerivative: n_step < 1");}
+        const long double a = pot.a_bohr;
+        if(a <= 0.0L) {throw std::invalid_argument("ThPhaseShift::LogDerivative: a_bohr <= 0");}
+        if(a <= r0) {throw std::invalid_argument("ThPhaseShift::LogDerivative: a_bohr <= r0");}
 
-        const long double h = (a - r0L) / static_cast<long double>(Nstep);
+        const long double h = (a - r0) / static_cast<long double>(n_step);
 
         //初期条件: u ~ r^{l+1}, u' ~ (l+1) r^l
         State y;
-        y.u  = std::pow(r0L, static_cast<long double>(l + 1));
-        y.du = static_cast<long double>(l + 1) * std::pow(r0L, static_cast<long double>(l));
+        y.u  = std::pow(r0, static_cast<long double>(l + 1));
+        y.du = static_cast<long double>(l + 1) * std::pow(r0, static_cast<long double>(l));
 
-        if(prof){
-            prof->clear();
-            prof->r .reserve(static_cast<std::size_t>(Nstep) + 1);
-            prof->u .reserve(static_cast<std::size_t>(Nstep) + 1);
-            prof->du.reserve(static_cast<std::size_t>(Nstep) + 1);
+        if(save_profile){
+            const std::size_t n = static_cast<std::size_t>(n_step) + 1;
+            profile_.r .reserve(n);
+            profile_.u .reserve(n);
+            profile_.du.reserve(n);
         }
 
-        long double r = r0L;
-        for(int i = 0; i < Nstep; ++i){
-            if(prof){ prof->r.push_back(r); prof->u.push_back(y.u); prof->du.push_back(y.du); }
-            y = _rk4_step(static_cast<double>(r), static_cast<double>(h), l, k, pot, y);
-            r += h;
+        long double r = r0;
+        for(int i = 0; i < n_step; ++i){
+            if(save_profile){
+                profile_.r .push_back(r);
+                profile_.u .push_back(y.u);
+                profile_.du.push_back(y.du);
+            }
+            //評価点は累積和ではなく r0 + i h で作り直す。最終ステップの
+            //右端だけは a に固定する (ファイル冒頭「積分区間の右端」)。
+            const long double r_next = (i + 1 < n_step)
+                                     ? (r0 + static_cast<long double>(i + 1) * h)
+                                     : a;
+            y = _rk4_step(r, r_next, l, k, pot, y);
+            r = r_next;
         }
-        //r は数値的に a に到達する
-        if(prof){ prof->r.push_back(r); prof->u.push_back(y.u); prof->du.push_back(y.du); }
+        //ループを抜けた時点で r は厳密に a である
+        if(save_profile){
+            profile_.r .push_back(r);
+            profile_.u .push_back(y.u);
+            profile_.du.push_back(y.du);
+        }
 
         if(std::fabs(y.u) < 1.0e-300L) return 1.0e+30L;   //節点近傍の保護
         return y.du / y.u - 1.0L / a;
     }
 
-    // =========================================================
-    // 整合条件
-    // =========================================================
-
     /*!
-     * \brief gamma_l から delta_l を実数形で求める。
+     * \brief 直前の計算で保持した計算過程を返す。save_profile が偽なら空である。
      *
-     * tan(delta_l) = [gamma_l j_l(ka) - k j_l'(ka)] / [gamma_l y_l(ka) - k y_l'(ka)]
-     *
-     * 主値 delta_l in (-pi/2, pi/2] を返す。分枝の議論はファイル冒頭を参照。
-     *
-     * \param gamma  対数微分 [Bohr^-1]
-     * \param k      波数 [Bohr^-1]
-     * \param a      マフィンティン半径 [Bohr]
-     * \param l      軌道量子数
-     * \return delta_l [rad]
+     * 返す参照は本インスタンスのメンバを指す。次に ComputePhaseShiftAtL、
+     * ComputeExp2iDeltaAtL、LogDerivative のいずれかを呼ぶと内容は破棄される。
+     * 呼び出しをまたいで保持したい場合は複製すること。
      */
-    static long double PhaseShiftFromLogDeriv(long double gamma, long double k,
-                                              long double a, int l)
-    {
-        long double N, D;
-        _matching_nd(gamma, k, a, l, N, D);
-        if(std::fabs(D) < 1.0e-300L){
-            const long double half_pi = std::acos(-1.0L) * 0.5L;
-            return (N >= 0.0L) ? half_pi : -half_pi;
-        }
-        return std::atan(N / D);
-    }
+    const Profile &GetProfile() const { return profile_; }
 
-    /*!
-     * \brief gamma_l から exp(2 i delta_l) を Hankel 形で求める。
-     *
-     * exp(2 i delta_l) = -[gamma_l h^(2) - k h^(2)'] / [gamma_l h^(1) - k h^(1)']
-     *                  = -(N - iD) / (N + iD)
-     *
-     * delta_l -> delta_l + pi で不変なので分枝の選択を要しない。
-     * N と D がともに 0 になるのは自由解と球内解が独立に消える場合で、
-     * 物理的な入力では起きない。起きた場合は invalid_argument を投げる。
-     */
-    static std::complex<long double> Exp2iDeltaFromLogDeriv(long double gamma, long double k,
-                                                            long double a, int l)
-    {
-        long double N, D;
-        _matching_nd(gamma, k, a, l, N, D);
-        const std::complex<long double> num(N, -D);
-        const std::complex<long double> den(N,  D);
-        if(std::abs(den) == 0.0L)
-            throw std::invalid_argument("ThPhaseShift::Exp2iDeltaFromLogDeriv: N = D = 0");
-        return -num / den;
-    }
-
-    // =========================================================
-    // まとめて計算する経路
-    // =========================================================
-
-    /*!
-     * \brief 単一の l について delta_l を求める。
-     *
-     * \param prof [out] 非 nullptr なら球内解のプロファイルを記録する
-     * \return delta_l [rad]
-     */
-    static long double ComputeL(const ThAtomicPotential &pot,
-                                double k, int l, double r0 = 1.0e-4, int Nstep = 4000,
-                                Profile *prof = nullptr)
-    {
-        const long double gamma = LogDerivative(pot, k, l, r0, Nstep, prof);
-        return PhaseShiftFromLogDeriv(gamma, static_cast<long double>(k), pot.a_bohr, l);
-    }
-
-    /*!
-     * \brief 単一の l について exp(2 i delta_l) を求める。
-     */
-    static std::complex<long double> Exp2iDeltaL(const ThAtomicPotential &pot,
-                                                 double k, int l,
-                                                 double r0 = 1.0e-4, int Nstep = 4000,
-                                                 Profile *prof = nullptr)
-    {
-        const long double gamma = LogDerivative(pot, k, l, r0, Nstep, prof);
-        return Exp2iDeltaFromLogDeriv(gamma, static_cast<long double>(k), pot.a_bohr, l);
-    }
-
-    /*!
-     * \brief l = 0 .. lmax の delta_l をまとめて求める。
-     *
-     * out は lmax+1 要素に resize され out[l] = delta_l [rad] が入る。
-     *
-     * 各 l について球Bessel系の表を作り直している。l ごとに表を作らず
-     * lmax の表を1本だけ作って使い回す方が計算量は O(lmax) に落ちるが、
-     * 下降漸化式 (Miller法) の規格化定数は配列全体で1つなので、表の lmax を
-     * 変えると個々の要素の値が変わる。とくに j_l(ka) が零点に近い部分波では
-     * 変化が大きい。詳細は th_bessel.h の _sph_bessel_downward_all を参照。
-     * 値を動かさずに済ませるため、ここでは l ごとに lmax = l の表を作る。
-     *
-     * \param Ek_hartree 運動エネルギー [Hartree]
-     */
-    static void Compute(const ThAtomicPotential &pot,
-                        double Ek_hartree, int lmax,
-                        std::vector<long double> &out,
-                        double r0 = 1.0e-4, int Nstep = 4000)
-    {
-        if(Ek_hartree <= 0.0)
-            throw std::invalid_argument("ThPhaseShift::Compute: Ek <= 0");
-        if(lmax < 0)
-            throw std::invalid_argument("ThPhaseShift::Compute: lmax < 0");
-
-        const long double k = std::sqrt(2.0L * static_cast<long double>(Ek_hartree));
-        out.assign(static_cast<std::size_t>(lmax) + 1, 0.0L);
-        for(int l = 0; l <= lmax; ++l)
-            out[static_cast<std::size_t>(l)] =
-                ComputeL(pot, static_cast<double>(k), l, r0, Nstep);
-    }
+    //! 保持している計算過程を捨てる。容量は解放されない。
+    void ClearProfile() { profile_.clear(); }
 
 private:
+    Profile profile_;   //!< 直前の計算過程。save_profile が真のときだけ埋まる
+
     // =========================================================
     // 整合条件の分子と分母
     // =========================================================
 
-    //! N = gamma j_l(ka) - k j_l'(ka)、D = gamma y_l(ka) - k y_l'(ka)
-    static void _matching_nd(long double gamma, long double k, long double a, int l,
-                             long double &N, long double &D)
+    /*!
+     * \brief 整合条件の分子 N と分母 D を作る。
+     *
+     *     N = gamma j_l(ka) - k j_l'(ka)
+     *     D = gamma y_l(ka) - k y_l'(ka)
+     *
+     * 球外解 R_l = cos(delta) j_l(kr) - sin(delta) y_l(kr) の対数微分を
+     * gamma に等しいと置いて分母を払うと cos(delta) N = sin(delta) D となり、
+     * tan(delta_l) = N/D を得る。Hankel 形は -(N - iD)/(N + iD) である。
+     * 実数形と Hankel 形が同じ N と D から作れるため、共通部分として括り出す。
+     *
+     * N と D は球内解と自由解の Wronskian にあたる。N = 0 は球内解が j_l に
+     * そのまま接続する場合で delta_l = 0、D = 0 は y_l に接続する場合で
+     * delta_l = +-pi/2 (共鳴) である。
+     *
+     * l >= 0、k > 0、a > 0 は呼び出し元の LogDerivative が検証済みである。
+     * 本関数は private であり、検証を経ない経路から呼ばれることはない。
+     *
+     * \param gamma R_l の対数微分 gamma_l [Bohr^-1]
+     * \param k     波数 [Bohr^-1] (k > 0)
+     * \param a     マフィンティン半径 [Bohr] (a > 0)
+     * \param l     軌道量子数 (l >= 0)
+     * \param N     [out] 整合条件の分子
+     * \param D     [out] 整合条件の分母
+     */
+    static void _matching_nd(
+        long double gamma, long double k, long double a, int l,
+        long double &N, long double &D)
     {
-        if(l < 0)
-            throw std::invalid_argument("ThPhaseShift::_matching_nd: l < 0");
         const long double ka = k * a;
         std::vector<long double> jt, yt, jpt, ypt;
         ThBessel::sf_sph_bessel       (l, ka, jt);
@@ -315,45 +424,81 @@ private:
     // =========================================================
 
     /*!
-     * \brief dy/dr = A_l(r) y の右辺。
+     * \brief dy/dr = A_l(r) y の右辺を評価する。
      *
-     * 引数 r と k を double で受けるのは、TMSP62 由来の既存実装
-     * (ThElectronScattering) と同じ丸めを保つためである。刻み h と積分点 r は
-     * long double で作った値を double へ落としてから渡している。
-     * この桁落としを除く変更は値を動かすため、別スライスで扱う。
+     *     d(u )/dr = u'
+     *     d(u')/dr = [ l(l+1)/r^2 + 2V(r) - k^2 ] u
+     *
+     * 第2式の括弧が A_l(r) の (2,1) 成分にあたる。U = 2V は原子単位での簡約形。
+     * ポテンシャルの評価は pot.GetV(r) の1回だけで、r > a_bohr では 0 が返る。
+     *
+     * \param r   評価点 [Bohr] (r > 0)
+     * \param l   軌道量子数
+     * \param k   波数 [Bohr^-1]
+     * \param pot 原子ポテンシャル
+     * \param y   その点での状態ベクトル (u, u')
+     * \return dy/dr
      */
-    static State _deriv(double r, int l, double k,
-                        const ThAtomicPotential &pot, const State &y)
+    static State _deriv(
+        long double r, int l, long double k,
+        const ThAtomicPotential &pot, const State &y)
     {
-        const long double rL   = static_cast<long double>(r);
-        const long double kk   = static_cast<long double>(k);
-        const long double Vr   = pot.GetV(rL);                       // [Hartree]
+        const long double Vr   = pot.GetV(r); // [Hartree]
         const long double cent = static_cast<long double>(l)
-                               * static_cast<long double>(l + 1) / (rL * rL);
-        const long double c    = cent + 2.0L * Vr - kk * kk;
+                                 * static_cast<long double>(l + 1) / (r*r);
+        const long double c    = cent + 2.0L * Vr - k * k;
         State d;
         d.u  = 0.0L * y.u + 1.0L * y.du;
         d.du = c    * y.u + 0.0L * y.du;
         return d;
     }
 
-    //! y_{n+1} = y_n + (h/6)(k1 + 2 k2 + 2 k3 + k4)
-    static State _rk4_step(double r, double h, int l, double k,
-                           const ThAtomicPotential &pot, const State &y)
+    /*!
+     * \brief 古典的 4次 Runge-Kutta の1ステップ。
+     *
+     *     y_{n+1} = y_n + (h/6)(k1 + 2 k2 + 2 k3 + k4),   h = r_next - r
+     *
+     * 評価点は r、r + h/2、r + h/2、r_next である。刻みは左端と右端の差として
+     * 内部で作るため、ステップごとに異なってよい。
+     *
+     * k4 段に r + h ではなく r_next をそのまま渡すのは、h = r_next - r が
+     * 丸められる場合に r + h が r_next を 1 ulp 超えうるためである
+     * (r0 と h の大きさが離れていると Sterbenz の補題が使えない)。
+     * 右端を引数で受け取れば、最終ステップの評価点が a を超えないことが
+     * 丸めの議論なしに保証される。ファイル冒頭「積分区間の右端」を参照。
+     *
+     * \param r      ステップの左端 [Bohr] (r > 0)
+     * \param r_next ステップの右端 [Bohr] (r_next > r)
+     * \param l      軌道量子数
+     * \param k      波数 [Bohr^-1]
+     * \param pot    原子ポテンシャル
+     * \param y      左端での状態ベクトル
+     * \return 右端 r_next での状態ベクトル
+     */
+    static State _rk4_step(
+        long double r, long double r_next, int l, long double k,
+        const ThAtomicPotential &pot, const State &y)
     {
-        const long double hL = static_cast<long double>(h);
+        const long double h = r_next - r;
         const State k1 = _deriv(r,             l, k, pot, y);
-        const State k2 = _deriv(r + 0.5 * h,   l, k, pot, _axpy(y, 0.5L * hL, k1));
-        const State k3 = _deriv(r + 0.5 * h,   l, k, pot, _axpy(y, 0.5L * hL, k2));
-        const State k4 = _deriv(r + h,         l, k, pot, _axpy(y, hL,        k3));
+        const State k2 = _deriv(r + 0.5L * h,  l, k, pot, _axpy(y, 0.5L * h, k1));
+        const State k3 = _deriv(r + 0.5L * h,  l, k, pot, _axpy(y, 0.5L * h, k2));
+        const State k4 = _deriv(r_next,        l, k, pot, _axpy(y, h,        k3));
 
         State s;
         s.u  = ((k1.u  + 2.0L * k2.u ) + 2.0L * k3.u ) + k4.u;
         s.du = ((k1.du + 2.0L * k2.du) + 2.0L * k3.du) + k4.du;
-        return _axpy(y, hL / 6.0L, s);
+        return _axpy(y, h / 6.0L, s);
     }
 
-    //! y + s * d
+    /*!
+     * \brief 状態ベクトルの線形結合 y + s d を作る。
+     *
+     * \param y 基点
+     * \param s 係数
+     * \param d 方向
+     * \return y + s d
+     */
     static State _axpy(const State &y, long double s, const State &d)
     {
         State o;
