@@ -1,6 +1,6 @@
 /*!
  * \file ThPhaseShift.h
- * \brief 連続状態電子の散乱位相シフト delta_l を RK4 法で計算する (原子単位系)。
+ * \brief 連続状態電子の散乱位相シフト delta_l をRK4法で計算する (原子単位系)。
  *
  * TMSP62 の TmCalculateScattering に相当する責務を持つ。
  *
@@ -14,25 +14,25 @@
  * =========================================================
  *  数値型
  * =========================================================
- * 本ヘッダの演算はすべて long double で行う。積分点 r、刻み h、波数 k、
- * 状態ベクトル (u, u') のいずれにも double を経由させない。
- * MinGW x86_64 の long double は x87 拡張倍精度 (仮数64ビット、
+ * 本ヘッダの演算はすべてlong doubleで行う。積分点 r、刻み h、波数 k、
+ * 状態ベクトル (u, u') のいずれにもdoubleを経由させない。
+ * MinGW x86_64 のlong doubleはx87拡張倍精度 (仮数64ビット、
  * eps = 1.084e-19) であり、double (仮数53ビット、eps = 2.220e-16) より
- * 3.4桁細かい。ThAtomicPotential の a_bohr、r_bohr、V_hartree、GetV は
- * すでに long double なので、r と h だけを double にすると鎖の途中に
+ * 3.4桁細かい。ThAtomicPotentialの a_bohr、r_bohr、V_hartree、GetV は
+ * すでにlong doubleなので、r と h だけをdoubleにすると鎖の途中に
  * 1箇所だけ粗い関節が入ることになる。
  *
  * ただし到達可能な精度の実効上限を決めているのは型ではなく、
- * ThAtomicPotential::GetV の区分線形補間 (r 等間隔、既定2000点) である。
- * S行列 exp(2 i delta_l) の誤差でおよそ 1e-7 の下限が残る。
- * long double 化はこの下限を下げない。下げるのは補間方式の改良である。
+ * ThAtomicPotential::GetVの区分線形補間 (r 等間隔、既定2000点) である。
+ * S行列 exp(2 i delta_l) の誤差でおよそ1e-7の下限が残る。
+ * long double化はこの下限を下げない。下げるのは補間方式の改良である。
  * 型を揃える目的は精度そのものではなく、丸めの発生位置を決定的にして、
  * 下記の評価点が a を跨ぐか否かが型の混在で左右されないようにすることにある。
  *
  * =========================================================
  *  解く方程式
  * =========================================================
- * u_l(r) = r R_l(r) に対する動径 Schrodinger 方程式を積分する。
+ * u_l(r) = r R_l(r) に対する動径Schrodinger方程式を積分する。
  *
  *     u_l''(r) = [ l(l+1)/r^2 + U(r) - k^2 ] u_l(r),   U(r) = 2V(r)
  *
@@ -87,7 +87,7 @@
  * 反復は不要である。
  *
  * =========================================================
- *  Hankel 形
+ *  Hankel形
  * =========================================================
  * 同じ整合条件を外向き・内向き球面波の比として書くと
  *
@@ -103,11 +103,11 @@
  * ここで atan2 ではなく atan(N/D) を使うのはそのためである。
  * atan2 は D < 0 のとき主値から pi ずれた分枝を返す。
  *
- * 主値表現には限界がある。Levinson の定理により delta_l(k -> 0) は束縛状態の
+ * 主値表現には限界がある。Levinsonの定理により delta_l(k -> 0) は束縛状態の
  * 個数の pi 倍に近づくので、強い引力では |delta_l| が pi/2 を超える。
  * atan の値域は (-pi/2, pi/2) なので、この場合の戻り値は真の delta_l から
  * pi の整数倍だけずれる。k を連続に振って追跡する用途や、部分波和で位相の
- * 絶対値が要る用途では ComputeExp2iDeltaAtL を使うこと。
+ * 絶対値が要る用途ではComputeExp2iDeltaAtLを使うこと。
  *
  * =========================================================
  *  状態の持ち方
@@ -115,9 +115,9 @@
  * 本クラスは delta_l を保持しない。位相シフトは戻り値として返すだけであり、
  * 溜めたい場合は呼び出し側が持つ。
  *
- * 保持するのは計算過程 (RK4 の各ステップにおける r、u_l、u_l') のみである。
+ * 保持するのは計算過程 (RK4の各ステップにおける r、u_l、u_l') のみである。
  * 位相シフトそのものには不要だが、動径関数を描く経路が同じ積分を二重に
- * 実装せずに済むようにするためである (CLAUDE.md 第15節2項)。
+ * 実装せずに済むようにするためである。
  * 記録するか否かは save_profile で指定する。false のときは追記が走らないので
  * 実行時費用は無視できる。ただし std::vector::clear() は容量を返さないため、
  * 一度 true で呼んだインスタンスは、その後 false で呼んでもインスタンスの
@@ -258,7 +258,6 @@ public:
         bool save_profile = false)
     {
         const long double gamma = LogDerivative(pot, l, k, r0, n_step, save_profile);
-
         long double N, D;
         _matching_nd(gamma, k, pot.a_bohr, l, N, D);
         if(N == 0.0L && D == 0.0L){
@@ -274,7 +273,7 @@ public:
     // =========================================================
 
     /*!
-     * \brief 球内解を RK4 で積分し、a における R_l の対数微分 gamma_l を返す。
+     * \brief 球内解をRK4で積分し、 a における R_l の対数微分 gamma_l を返す。
      *
      *     gamma_l = u_l'(a)/u_l(a) - 1/a
      *
@@ -282,11 +281,11 @@ public:
      * 理由はファイル冒頭の「積分区間の右端」を参照。
      *
      * u_l(a) が節点に一致すると gamma_l は発散する。|u_l(a)| < 1e-300 のとき
-     * 1e+30 を返して打ち切る。1e-300 は long double の最小正規化数 3.36e-4932 に
+     * 1e+30 を返して打ち切る。1e-300 はlong doubleの最小正規化数 3.36e-4932 に
      * 対して十分大きく、u'/u のオーバーフローを起こしうる領域を切り出す値である。
      * 1e+30 は ka = O(1) から O(10) における j_l、y_l、k j_l'、k y_l' の
      * 大きさ O(1) に対して30桁支配的であり、tan(delta_l) = N/D の gamma_l 項が
-     * 他項を long double の精度内で完全に覆う。したがって
+     * 他項をlong doubleの精度内で完全に覆う。したがって
      * tan(delta_l) は j_l(ka)/y_l(ka) に漸近し、delta_l は有限の値へ収束する。
      * これは剛体球散乱の極限にあたる。
      *
@@ -298,7 +297,7 @@ public:
      * \param l            軌道量子数 (l >= 0)
      * \param k            波数 [Bohr^-1] (k > 0)
      * \param r0           積分開始点 [Bohr] (0 < r0 < a_bohr)
-     * \param n_step       RK4 ステップ数 (n_step >= 1)
+     * \param n_step       RK4ステップ数 (n_step >= 1)
      * \param save_profile 真なら各ステップの (r, u, u') を保持する
      * \return gamma_l [Bohr^-1]
      */
@@ -306,8 +305,8 @@ public:
         const ThAtomicPotential &pot,
         int l,
         long double k,
-        long double r0,
-        int n_step,
+        long double r0 = 1.0e-4L,
+        int n_step=4000,
         bool save_profile = false)
     {
         profile_.clear();
@@ -343,9 +342,7 @@ public:
             }
             //評価点は累積和ではなく r0 + i h で作り直す。最終ステップの
             //右端だけは a に固定する (ファイル冒頭「積分区間の右端」)。
-            const long double r_next = (i + 1 < n_step)
-                                     ? (r0 + static_cast<long double>(i + 1) * h)
-                                     : a;
+            const long double r_next = (i+1 < n_step) ? (r0+static_cast<long double>(i+1)*h) : a;
             y = _rk4_step(r, r_next, l, k, pot, y);
             r = r_next;
         }
