@@ -39,7 +39,8 @@
  * - ThBessel (球Bessel/Neumann, h_l = j_l + i y_l)
  * - ThGauntCoeff (Wigner 3j経由のGaunt係数)
  * - ThSphericalHarmonics (複素Y_lmテーブル)
- * - ThElectronScattering (RK4位相シフト)
+ * - ThPhaseShift (RK4位相シフト)
+ * - [ORIG] - ThElectronScattering (RK4位相シフト)
  *
  */
 
@@ -66,7 +67,9 @@
 #include "th_spherical_harmonics.h"
 #include "ThCoeffSH.h"
 #include "ThAtomicPotential.h"
-#include "ThElectronScattering.h"
+// [S4b 2026-08-10] 位相シフト計算を ThPhaseShift へ移行した。
+// [ORIG] #include "ThElectronScattering.h"
+#include "ThPhaseShift.h"
 
 #ifndef M_PI
 #  define M_PI 3.14159265358979323846
@@ -235,21 +238,53 @@ public:
     }
 
     /*!
-     * \brief 位相シフトdelta_lの計算 (ThElectronScatteringのRK4実装を利用)。
+     * \brief 位相シフトdelta_lの計算 (ThPhaseShiftのRK4実装を利用)。
+     *
+     * [S4b 2026-08-10] ThElectronScattering から ThPhaseShift へ移行した。
+     * 返り値は移行前と一致しない。ThPhaseShift は S4e で次の2点を変えている。
+     *   - k、r、hをlong doubleのまま扱う。移行前はkをdoubleへ丸め、rとhも
+     *     doubleへキャストしてRK4を回していた。
+     *   - 評価点を累積和ではなくr0 + i hで作り直し、最終ステップの右端を
+     *     厳密にaに固定する。移行前は最終ステップのk4評価点がaを1 ulp超え、
+     *     ThAtomicPotential::GetVが0を返して2V(a)が重みh/6のまま脱落する
+     *     ことがあった。
+     * 差の実測はwikiのRadialWaveFunction-S4b.mdにある。
+     *
+     * r0とn_stepはThPhaseShiftの既定値 (1e-4 Bohr、4000) に任せる。
+     * 移行前のThElectronScattering::ComputePhaseShiftsも同じ既定値であった。
+     *
      * \param Z        原子番号
      * \param aMt_bohr マフィンティン半径 [Bohr]
-     * \param Ek_eV    運動エネルギー [eV]
-     * \param lmax     最大l
+     * \param Ek_eV    運動エネルギー [eV] (> 0)
+     * \param lmax     最大l (>= 0)
      */
     static VecR ComputePhaseShifts(int Z, double aMt_bohr, double Ek_eV, int lmax)
     {
+        // 2件の検証は移行前のThElectronScattering::ComputePhaseShiftsが
+        // 持っていたものである。ThPhaseShift::LogDerivativeはk <= 0を
+        // 捕まえるがlmax < 0は捕まえない (ループが回らず空のVecRが返る) ため、
+        // 呼び出し側に残す。
+        if(Ek_eV <= 0.0)
+            throw std::invalid_argument("ThMultipleScattering::ComputePhaseShifts: Ek <= 0");
+        if(lmax < 0)
+            throw std::invalid_argument("ThMultipleScattering::ComputePhaseShifts: lmax < 0");
+
         ThAtomicPotential pot;
         pot.InitCoulomb(Z, (long double)aMt_bohr);
-        ThElectronScattering es;
-        es.ComputePhaseShifts(pot, Ek_eV*kHartreePerEV, lmax);
+        // E = k^2/2 (原子単位) より k = sqrt(2E)
+        const long double k = std::sqrt(2.0L*(long double)(Ek_eV*kHartreePerEV));
+        ThPhaseShift ps;
         VecR delta(lmax + 1);
-        for(int l = 0; l <= lmax; ++l) delta(l) = es.GetPhaseShift(l);
+        for(int l = 0; l <= lmax; ++l)
+            delta(l) = (double)ps.ComputePhaseShiftAtL(pot, l, k);
         return delta;
+        // [ORIG]     ThAtomicPotential pot;
+        // [ORIG]     pot.InitCoulomb(Z, (long double)aMt_bohr);
+        // [ORIG]     ThElectronScattering es;
+        // [ORIG]     es.ComputePhaseShifts(pot, Ek_eV*kHartreePerEV, lmax);
+        // [ORIG]     VecR delta(lmax + 1);
+        // [ORIG]     for(int l = 0; l <= lmax; ++l) delta(l) = es.GetPhaseShift(l);
+        // [ORIG]     return delta;
     }
 
     // ============================================================
@@ -353,8 +388,9 @@ public:
 
     /*!
      * \brief 遠方場規約の終状態係数 (ThDipoleTransition::SelectionRule +
-     *        ThElectronScattering::ApplyPhaseShift適用後のThCoeffSH) から
+     *        ThDipoleTransition::ApplyPhaseShift適用後のThCoeffSH) から
      *        源振幅B_Lを作る。
+     * [ORIG]        ThElectronScattering::ApplyPhaseShift適用後のThCoeffSH) から
      *
      * 対応関係: ThDipoleTransition系は遠方場強度を |sum_L c_L Y_L|^2と
      * 定義する (c_L = finalState(l,m)、(-i)^l e^{i delta_l} 適用済み)。

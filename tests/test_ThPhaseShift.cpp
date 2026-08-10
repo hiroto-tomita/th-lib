@@ -2,7 +2,7 @@
  * \file test_ThPhaseShift.cpp
  * \brief ThPhaseShift の受け入れ検査。ctest から実行する。
  *
- * 検査は7項目である。
+ * 検査は8項目である。
  *
  *   T1 積分格子と Profile
  *   T2 矩形井戸の解析解との相対誤差
@@ -11,6 +11,9 @@
  *   T5 Hankel 形と実数形の一致、ユニタリ性
  *   T6 例外送出時の profile 破棄
  *   T7 非有限値と定義域外
+ *   T8 公開契約 (profile の管理、値域、既定引数、防御分岐の到達性)
+ *
+ * [ORIG]  * 検査は7項目である。
  *
  * 由来は wiki の RadialWaveFunction-S4e.md の受け入れ条件 A1 から A9 である。
  * A4 と A5 (コミット ad38c8a との比較) は git 履歴に依存するため移植していない。
@@ -21,10 +24,16 @@
  * 誤差の水準 (1e-13 から 1e-7) より2桁以上細かい。ただし球Bessel関数が自分の
  * 零点に近いところでは参照の相対精度が落ちるので、そのような構成は判定から除く。
  *
- * T3 の a = 2.10 が、S4e で除去した欠陥に対する回帰の番人である。RK4 最終
- * ステップの k4 評価点が a を 1 ulp 超えると ThAtomicPotential::GetV が 0 を
- * 返し、2V(a) が重み h/6 のまま脱落する。gamma_l に O(h) の項が乗るので、
- * 誤差比が設計次数から 2.00 へ落ちる。
+ * [S4b 2026-08-10 訂正] T3 が置く 2 つの a のうち、S4e で除去した欠陥に対する
+ * 回帰の番人は a = 2.00 である。RK4 最終ステップの k4 評価点が a を 1 ulp
+ * 超えると ThAtomicPotential::GetV が 0 を返し、2V(a) が重み h/6 のまま
+ * 脱落する。gamma_l に O(h) の項が乗るので、誤差比が設計次数から 2.00 へ落ちる。
+ * 帰属の根拠は testT3 の doc に書いた。
+ *
+ * [ORIG]  * T3 の a = 2.10 が、S4e で除去した欠陥に対する回帰の番人である。RK4 最終
+ * [ORIG]  * ステップの k4 評価点が a を 1 ulp 超えると ThAtomicPotential::GetV が 0 を
+ * [ORIG]  * 返し、2V(a) が重み h/6 のまま脱落する。gamma_l に O(h) の項が乗るので、
+ * [ORIG]  * 誤差比が設計次数から 2.00 へ落ちる。
  *
  * 終了コードは失敗0で0、それ以外で1である。
  */
@@ -36,6 +45,8 @@
 #include <complex>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
+#include <stdexcept>
 #include <vector>
 
 typedef long double LD;
@@ -236,9 +247,33 @@ static void testT2()
  * 誤差が大きいためで、等間隔 r グリッドに固有の性質である。閾値を 7.5 と
  * するのは l = 1 を通すためであり、l = 0, 2, 3 は実測で 16.0 前後になる。
  *
- * a = 2.10 は、S4e で除去した欠陥が発現していた構成である。欠陥があると
- * gamma_l に (h/6) 2 V0 = h/2 の O(h) 項が乗り、比が 2.00 へ張り付く。
- * この構成が回帰の番人であり、閾値 7.5 はその 2.00 から十分離れている。
+ * [S4b 2026-08-10 訂正] a = 2.00 と a = 2.10 の両方を置く。片方だけでは
+ * 足りない。以下は S4f のレビューが実測した事実であり、それ以前の記述
+ * (a = 2.10 が唯一の番人) は帰属が逆であった。
+ *
+ * 2 つの a の違いは物理ではなく丸めである。どちらもありふれたマフィンティン
+ * 半径で、矩形井戸の解析解も同じ形であり、誤差比が 16 になるべきことも
+ * 共通である。変わるのは最終評価点が a のどちら側に落ちるかだけである。
+ * 刻みを h = (a - r0)/n とし評価点を r0 + i h で作り直すと、除算で h が
+ * 丸められるため r0 + n h は a ちょうどにも 1 ulp 下にも 1 ulp 上にもなりうる。
+ * どちらに転ぶかは a の仮数のビット列と n の組み合わせで決まり、事前に読めない。
+ *
+ * 実測 (r0 = 1e-7、n = 500, 1000, 2000, 4000):
+ *   a = 2.00 は 2 進で厳密に表せる (2 = 2^1)。4 通りすべてで
+ *     r0 + n h - a = +2.1684e-19 となり a を超える。この値は [2,4) における
+ *     x87 拡張倍精度の 1 ulp (2^-62) そのものである。
+ *   a = 2.10 は 2 進で表せず、最も近い long double に丸められている。その値に
+ *     対しては丸めが噛み合い、差がちょうど 0 になる。1 件も超えない。
+ *
+ * したがって番人として働くのは a = 2.00 である。右端を a に固定する処理を
+ * 外す変異に対し、a = 2.10 はそもそも超過しないため素通しする。片方に絞ると、
+ * a を別の値へ変えた将来のスライスで静かに検出力を失う。
+ * 欠陥があると gamma_l に (h/6) 2 V0 = h/2 の O(h) 項が乗り、比が 2.00 へ
+ * 張り付く。閾値 7.5 はその 2.00 から十分離れている。
+ *
+ * [ORIG]  * a = 2.10 は、S4e で除去した欠陥が発現していた構成である。欠陥があると
+ * [ORIG]  * gamma_l に (h/6) 2 V0 = h/2 の O(h) 項が乗り、比が 2.00 へ張り付く。
+ * [ORIG]  * この構成が回帰の番人であり、閾値 7.5 はその 2.00 から十分離れている。
  */
 static void testT3()
 {
@@ -414,9 +449,15 @@ static void testT7()
                 const LD d = ps.ComputePhaseShiftAtL(pot, l, k, 1.0e-4L, ns[i]);
                 const std::complex<LD> S = ps.ComputeExp2iDeltaAtL(pot, l, k, 1.0e-4L, ns[i]);
                 pts += 2;
-                if(!std::isfinite(static_cast<double>(d))) ++bad;
-                if(!std::isfinite(static_cast<double>(S.real()))
-                   || !std::isfinite(static_cast<double>(S.imag()))) ++bad;
+                // [S4b 2026-08-10] long double のまま判定する。double へ
+                // 落とすと、long double の表現範囲 (最大 1.19e4932) にある
+                // 有限値が inf になり、有限を非有限として数えうる。
+                // プロファイルの G4 は long double の表現範囲を前提としている。
+                if(!std::isfinite(d)) ++bad;
+                if(!std::isfinite(S.real()) || !std::isfinite(S.imag())) ++bad;
+                // [ORIG]                 if(!std::isfinite(static_cast<double>(d))) ++bad;
+                // [ORIG]                 if(!std::isfinite(static_cast<double>(S.real()))
+                // [ORIG]                    || !std::isfinite(static_cast<double>(S.imag()))) ++bad;
             }
         }
     }
@@ -460,6 +501,124 @@ static void testT7()
 }
 
 // =====================================================================
+// T8: 公開契約 (profile の管理、値域、既定引数、防御分岐の到達性)
+// =====================================================================
+/*!
+ * \brief S4f のレビュー minor 4 が挙げた公開API面の空白を埋める。
+ *
+ * T1 から T7 は物理と数値の正しさを見ているが、クラスの契約のうち次は
+ * 一度も踏まれていなかった。5 つに分けて見る。
+ *
+ *   A profile の管理。save_profile = false のときに GetProfile() が空である
+ *     こと (3 経路すべて) と、ClearProfile() が保持内容を捨てること。
+ *   B 戻り値が [-pi/2, pi/2] に入ること。doc が宣言している値域である。
+ *   C 既定引数の経路。r0 と n_step を省いた呼び出しが、既定値を明示した
+ *     呼び出しと全ビット一致すること。T1 から T7 の呼び出しは全て明示指定で
+ *     あり、既定値の経路は一度も踏まれていない。
+ *   D 防御分岐の到達性。次の 3 つは物理的な入力では起きないとされているが、
+ *     起きないことが測られていない。到達しないと主張するのではなく、この
+ *     格子では到達しなかったという事実を件数として残す。
+ *       節点保護   |u_l(a)| < 1e-300 -> gamma_l = 1e+30
+ *       共鳴分岐   |D| < 1e-300      -> delta_l = +-pi/2 ちょうど
+ *       N = D = 0                    -> std::invalid_argument
+ *     3 つとも公開APIから観測できる。gamma_l は LogDerivative の戻り値、
+ *     共鳴分岐は delta_l が pi/2 と厳密に一致するか、N = D = 0 は
+ *     ComputeExp2iDeltaAtL が例外を送出するかで判る。
+ *
+ * 比較は long double 先頭 10 バイトの memcmp による。x87 拡張倍精度では
+ * 残り 6 バイトが詰め物であり、値を持たない。
+ */
+static bool same_bits(LD x, LD y)
+{
+    return std::memcmp(&x, &y, 10) == 0;
+}
+
+static void testT8()
+{
+    const LD half_pi = std::acos(-1.0L) * 0.5L;
+    ThAtomicPotential pot = MakeCoulomb(29, 2.0L);
+
+    // ---- A: profile の管理 ----
+    int bad_profile = 0;
+    {
+        ThPhaseShift ps;
+        //save_profile = false の 3 経路。いずれも空でなければならない
+        ps.ComputePhaseShiftAtL(pot, 1, 2.7111L, 1.0e-4L, 50, false);
+        if(ps.GetProfile().size() != 0) ++bad_profile;
+        ps.ComputeExp2iDeltaAtL(pot, 1, 2.7111L, 1.0e-4L, 50, false);
+        if(ps.GetProfile().size() != 0) ++bad_profile;
+        ps.LogDerivative(pot, 1, 2.7111L, 1.0e-4L, 50, false);
+        if(ps.GetProfile().size() != 0) ++bad_profile;
+
+        //true で埋めてから ClearProfile() で捨てる
+        ps.LogDerivative(pot, 1, 2.7111L, 1.0e-4L, 50, true);
+        if(ps.GetProfile().size() != 51) ++bad_profile;   // n_step + 1
+        ps.ClearProfile();
+        if(ps.GetProfile().size() != 0) ++bad_profile;
+
+        //true の直後に false で呼ぶと、前回の内容が残ってはならない
+        ps.LogDerivative(pot, 1, 2.7111L, 1.0e-4L, 50, true);
+        ps.LogDerivative(pot, 1, 2.7111L, 1.0e-4L, 50, false);
+        if(ps.GetProfile().size() != 0) ++bad_profile;
+    }
+
+    // ---- B と D: 値域と防御分岐の到達性 ----
+    const int    Zs[4] = {1, 13, 29, 79};
+    const LD     as[3] = {1.2L, 2.0L, 2.5L};
+    const LD     ks[4] = {1.2L, 2.7111L, 4.7L, 8.6L};
+    long cfg = 0, out_of_range = 0, node_guard = 0, resonance = 0, nd_zero = 0;
+
+    for(int iz = 0; iz < 4; ++iz){
+        for(int ia = 0; ia < 3; ++ia){
+            ThAtomicPotential p = MakeCoulomb(Zs[iz], as[ia]);
+            for(int l = 0; l <= 6; ++l){
+                for(int ik = 0; ik < 4; ++ik){
+                    ThPhaseShift ps;
+                    const LD g = ps.LogDerivative(p, l, ks[ik], 1.0e-4L, 400);
+                    const LD d = ps.ComputePhaseShiftAtL(p, l, ks[ik], 1.0e-4L, 400);
+                    ++cfg;
+                    if(!(std::fabs(d) <= half_pi))    ++out_of_range;
+                    if(g == 1.0e+30L)                 ++node_guard;
+                    if(std::fabs(d) == half_pi)       ++resonance;
+                    try{ ps.ComputeExp2iDeltaAtL(p, l, ks[ik], 1.0e-4L, 400); }
+                    catch(const std::invalid_argument &){ ++nd_zero; }
+                }
+            }
+        }
+    }
+
+    // ---- C: 既定引数の経路 ----
+    //既定は r0 = 1e-4、n_step = 4000、save_profile = false である
+    long defcfg = 0, def_mismatch = 0;
+    for(int iz = 0; iz < 3; ++iz){
+        for(int ia = 0; ia < 2; ++ia){
+            ThAtomicPotential p = MakeCoulomb(Zs[iz], as[ia]);
+            for(int l = 0; l <= 3; ++l){
+                ThPhaseShift ps;
+                const LD d_def = ps.ComputePhaseShiftAtL(p, l, 2.7111L);
+                const LD d_exp = ps.ComputePhaseShiftAtL(p, l, 2.7111L, 1.0e-4L, 4000, false);
+                const LD g_def = ps.LogDerivative(p, l, 2.7111L);
+                const LD g_exp = ps.LogDerivative(p, l, 2.7111L, 1.0e-4L, 4000, false);
+                ++defcfg;
+                if(!same_bits(d_def, d_exp)) ++def_mismatch;
+                if(!same_bits(g_def, g_exp)) ++def_mismatch;
+            }
+        }
+    }
+
+    std::printf("T8: profile violations=%d\n", bad_profile);
+    std::printf("T8: configs=%ld  |delta|>pi/2:%ld"
+                "  node guard hit:%ld  resonance hit:%ld  N=D=0 hit:%ld\n",
+                cfg, out_of_range, node_guard, resonance, nd_zero);
+    std::printf("T8: default-argument configs=%ld  bit mismatches=%ld\n",
+                defcfg, def_mismatch);
+    check(bad_profile == 0 && out_of_range == 0 && def_mismatch == 0
+          && node_guard == 0 && resonance == 0 && nd_zero == 0,
+          "T8 public contract: profile handling, value range,"
+          " default arguments, and unreached guards");
+}
+
+// =====================================================================
 int main()
 {
     const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
@@ -471,6 +630,7 @@ int main()
     testT5();
     testT6();
     testT7();
+    testT8();
 
     const std::chrono::steady_clock::time_point t1 = std::chrono::steady_clock::now();
     const double sec = std::chrono::duration<double>(t1 - t0).count();
