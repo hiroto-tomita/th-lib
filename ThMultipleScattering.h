@@ -179,13 +179,25 @@ public:
         // [ORIG]     const double y = static_cast<double>(ThBessel::sf_sph_neumann(l, (long double)x));
         // [ORIG]     h(l) = Cplx(j, y);
         // [ORIG] }
+        // [S4c 2026-08-10] j_l と y_l を別々に取って複素数を組む代わりに、
+        // th_bessel.h の球Hankel関数をそのまま使う。同じ量を2箇所で組み立てる
+        // 状態を解消する。_sph_hankel_impl (th_bessel.h) も同じ lmax と同じ x で
+        // sf_sph_bessel と sf_sph_neumann を呼び complex(j, +y) を作るため、
+        // double へ落とした結果は変わらない。
+        // [ORIG]         VecC h(lmax + 1);
+        // [ORIG]         std::vector<long double> jt, yt;
+        // [ORIG]         ThBessel::sf_sph_bessel (lmax, (long double)x, jt);
+        // [ORIG]         ThBessel::sf_sph_neumann(lmax, (long double)x, yt);
+        // [ORIG]         for(int l = 0; l <= lmax; ++l)
+        // [ORIG]             h(l) = Cplx(static_cast<double>(jt[(std::size_t)l]),
+        // [ORIG]                         static_cast<double>(yt[(std::size_t)l]));
+        // [ORIG]         return h;
         VecC h(lmax + 1);
-        std::vector<long double> jt, yt;
-        ThBessel::sf_sph_bessel (lmax, (long double)x, jt);
-        ThBessel::sf_sph_neumann(lmax, (long double)x, yt);
+        std::vector<std::complex<long double> > ht;
+        ThBessel::sf_sph_hankel1(lmax, (long double)x, ht);
         for(int l = 0; l <= lmax; ++l)
-            h(l) = Cplx(static_cast<double>(jt[(std::size_t)l]),
-                        static_cast<double>(yt[(std::size_t)l]));
+            h(l) = Cplx(static_cast<double>(ht[(std::size_t)l].real()),
+                        static_cast<double>(ht[(std::size_t)l].imag()));
         return h;
     }
 

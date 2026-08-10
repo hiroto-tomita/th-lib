@@ -59,8 +59,9 @@
  *     d/dr j_l(kr) = k * j_l'(kr)
  *
  * 両者は k 倍だけ異なり、混同すると位相シフトが k 倍ずれる。
- * ThElectronScattering.h の tan(delta_l) の式に k が陽に現れているのは
+ * ThPhaseShift.h の tan(delta_l) の式に k が陽に現れているのは
  * この連鎖律の分である。
+ * [ORIG]  * ThElectronScattering.h の tan(delta_l) の式に k が陽に現れているのは
  *
  * =========================================================
  *  例外の規約
