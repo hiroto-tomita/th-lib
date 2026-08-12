@@ -61,7 +61,6 @@
  * 両者は k 倍だけ異なり、混同すると位相シフトが k 倍ずれる。
  * ThPhaseShift.h の tan(delta_l) の式に k が陽に現れているのは
  * この連鎖律の分である。
- * [ORIG]  * ThElectronScattering.h の tan(delta_l) の式に k が陽に現れているのは
  *
  * =========================================================
  *  例外の規約
@@ -74,7 +73,7 @@
  * 破綻するより、発生した箇所で止める方が原因の特定が容易だからである。
  *
  * 発散しうるのは、原点で発散する y_l と Y_n 、それらの導関数、
- * およびそれらを虚部に持つ Hankel 関数である。
+ * およびそれらを虚部に持つHankel関数である。
  * J_n と j_l は実引数に対して絶対値が 1 を超えないため発散しない。
  * ただし規約を一様に保つため、これらにも同じ検査を通している。
  *
@@ -106,7 +105,7 @@ public:
      *
      *   x <  bessel_small_x_threshold : 昇べき級数を次数ごとに直接評価
      *   nmax >= x                     : 下降漸化式 (Miller法) で一括
-     *   それ以外                      : 上昇漸化式 J_{n+1} = (2n/x) J_n - J_{n-1}
+     *   それ以外                        : 上昇漸化式 J_{n+1} = (2n/x) J_n - J_{n-1}
      *
      * 上昇漸化式が安定なのは x > n の領域に限られる。J_n は3項漸化式の
      * minimal solutionであり、n > x ではdominant solutionである Y_n の
@@ -266,8 +265,7 @@ public:
      * 外向き円筒波を表す。Y_n が原点で発散するため x > 0 が必要。
      * 虚部の Y_n が long double の表現範囲を超える場合は overflow_error を投げる。
      */
-    static void sf_hankel1(int nmax, long double x,
-                           std::vector<std::complex<long double> > &out)
+    static void sf_hankel1(int nmax, long double x, std::vector<std::complex<long double> > &out)
     {
         _hankel_impl("sf_hankel1", nmax, x, +1.0L, out);
     }
@@ -277,8 +275,7 @@ public:
      *
      * 内向き円筒波を表す。実引数に対して H^{(2)} = conj(H^{(1)}) である。
      */
-    static void sf_hankel2(int nmax, long double x,
-                           std::vector<std::complex<long double> > &out)
+    static void sf_hankel2(int nmax, long double x, std::vector<std::complex<long double> > &out)
     {
         _hankel_impl("sf_hankel2", nmax, x, -1.0L, out);
     }
