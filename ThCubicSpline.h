@@ -119,6 +119,26 @@
  * A + B が1から 1 ulp ずれうるためである。
  *
  * =========================================================
+ *  区間の索引
+ * =========================================================
+ * x の属する区間 [x_j, x_{j+1}] を探す。既定は二分探索で O(log n) である。
+ * 節点が等間隔とみなせる場合は、候補 k = floor((x - x_0)/hbar) を作ってから
+ * x_k と x_{k+1} との比較で補正する O(1) の経路を通る。
+ *
+ * 等間隔かどうかの判定は Build* の中で1回だけ行い、結果を保持する。判定は
+ * hbar = (x_{n-1} - x_0)/(n-1) として (n-1) max_i |h_i - hbar| <= hbar/2 とする。
+ * 左辺は節点位置 x_i が等間隔位置 x_0 + i hbar からずれうる量の上界であり、
+ * この条件下で候補の誤差は高々1区間に収まる。
+ *
+ * 補正はwhileループなので、判定が甘くても返る区間は二分探索と同じである。
+ * 判定は補正の歩数を縛るためだけにあり、正しさは判定に依存しない。
+ * 返すのは x_j <= x を満たす最大の j (ただし n-2 で頭打ち) であり、二分探索と
+ * 同じ規約である。
+ *
+ * ln r 等間隔グリッド上の RK4 は1ステップあたり4回の評価を行うため、この経路が
+ * 主要な呼び出し元になる。
+ *
+ * =========================================================
  *  例外の規約
  * =========================================================
  * 定義域外と契約違反は std::invalid_argument を送出する。無言で外挿しない。
@@ -155,6 +175,7 @@
  *
  * 3本のメンバはまとめて差し替える。Build* が例外を送出した場合、インスタンスは
  * 呼び出し前の状態のまま (未構築なら未構築、構築済みなら前の数表のまま) である。
+ * 等間隔の判定結果 uniform_ と inv_h_ も、3本の差し替えと同じ場所で更新する。
  *
  * [ORIG]  * 責任を負わない。Build を終えたインスタンスは const であり、複数スレッドから
  * [ORIG]  * 同時に Eval してよい。Build 中の共有は不可である。
@@ -163,8 +184,11 @@
  * =========================================================
  *  ここに無いもの
  * =========================================================
- * 等間隔格子に対する O(1) の区間索引と、1階微分 S'(x) の評価は持たない。
- * 前者は S2b、後者は S2c で追加する。現状の索引は毎回の二分探索である。
+ * 1階微分 S'(x) の評価は持たない。S2c で追加する。
+ *
+ * [ORIG]  * 等間隔格子に対する O(1) の区間索引と、1階微分 S'(x) の評価は持たない。
+ * [ORIG]  * 前者は S2b、後者は S2c で追加する。現状の索引は毎回の二分探索である。
+ * [ORIG] S2b で O(1) の区間索引を追加した。
  */
 
 #include <cmath>
@@ -182,9 +206,13 @@ private:
     std::vector<long double> x_; //!< 節点
     std::vector<long double> y_; //!< 節点での値
     std::vector<long double> m_; //!< 節点での2階微分
+    bool uniform_;               //!< 節点が等間隔とみなせるか。Build* で1回だけ判定する
+    long double inv_h_;          //!< 等間隔とみなせる場合の 1/hbar。それ以外では0
 
 public:
-    ThCubicSpline() {}
+    ThCubicSpline() : uniform_(false), inv_h_(0.0L) {}
+    // [ORIG]     ThCubicSpline() {}
+    // [ORIG] uniform_ と inv_h_ を S2b で追加した。
 
     //! 端点条件の種別。
     enum EndCondition { kNatural, kClamped, kNotAKnot, kPeriodic };
@@ -273,6 +301,22 @@ public:
     //! 構築済みか。節点が2点以上あることをもって判定する。
     bool IsReady() const { return x_.size() >= 2; }
 
+    /*!
+     * \brief 節点が等間隔とみなされ、O(1) の区間索引を使うか。構築前は false。
+     *
+     * 返る区間はこの値によらず同一である。索引の経路を外から観測するために置く。
+     */
+    bool IsUniformGrid() const { return uniform_; }
+
+    /*!
+     * \brief O(1) 索引が仮定する刻み hbar。等間隔とみなされない場合は0。
+     *
+     * 候補 k = floor((x - x_0)/hbar) の作り方を外から確かめるために置く。
+     * この値が (x_{n-1} - x_0)/(n-1) から外れると、補正が正しい区間へ walk する
+     * ため結果は変わらないが、歩数が O(n) に伸びて索引の意味が失われる。
+     */
+    long double UniformStep() const { return uniform_ ? (1.0L / inv_h_) : 0.0L; }
+
     //! 節点数。
     std::size_t Size() const { return x_.size(); }
 
@@ -302,9 +346,28 @@ public:
 }
 
 private:    
-    //! x_[j] <= x <= x_[j+1] を満たす j を二分探索で返す。0 <= j <= n-2。
+    /*!
+     * \brief x_[j] <= x <= x_[j+1] を満たす j を返す。0 <= j <= n-2。
+     *
+     * 返すのは x_[j] <= x を満たす最大の j (ただし n-2 で頭打ち) である。
+     * 等間隔とみなせる場合は候補 k = floor((x - x_0)/hbar) を作ってから、
+     * x_[k] と x_[k+1] との比較で補正する。それ以外は二分探索である。
+     *
+     * 補正はwhileループなので、_is_uniform の判定が甘くても返る区間は変わらない。
+     * 判定は補正の歩数を縛るためだけにあり、正しさは判定に依存しない。
+     */
     std::size_t _find_interval(long double x) const
     {
+        const std::size_t jmax = x_.size() - 2;
+        if(uniform_){
+            const long double t = (x - x_[0]) * inv_h_;
+            std::size_t k = (t <= 0.0L) ? 0
+                          : ((t >= static_cast<long double>(jmax)) ? jmax
+                                                                  : static_cast<std::size_t>(t));
+            while(k > 0    && x <  x_[k])   --k;
+            while(k < jmax && x >= x_[k+1]) ++k;
+            return k;
+        }
         std::size_t lo = 0;
         std::size_t hi = x_.size() - 1;
         while(hi - lo > 1){
@@ -313,6 +376,39 @@ private:
             else             hi = mid;
         }
         return lo;
+    }
+
+    /*!
+     * \brief 節点を等間隔とみなしてよいかを判定し、1/hbar を返す。
+     *
+     * hbar = (x_{n-1} - x_0)/(n-1) として、判定は
+     *
+     *     (n-1) max_i |h_i - hbar| <= hbar/2
+     *
+     * である。左辺は節点位置 x_i が等間隔位置 x_0 + i hbar からずれうる量の上界
+     * なので、この条件下で候補 k = floor((x - x_0)/hbar) の誤差は高々1区間に
+     * 収まる。等間隔を意図して作られた格子は h_i のばらつきが丸めの水準
+     * (相対 10^-16 台) にとどまるため、n が 10^15 程度まで通る。
+     *
+     * 実装は各 h_i を tol = hbar/(2(n-1)) と直接比べる。上式と同値であり、max を
+     * 持たずに済み、外れた時点で抜けられる。この走査は Build* あたり O(n) の
+     * 追加であり、その分だけ構築が重くなる。評価を繰り返す用途では償却される。
+     */
+    static bool _is_uniform(const std::vector<long double> &in_x, long double &out_inv_h)
+    {
+        const std::size_t n = in_x.size();
+        const long double hbar = (in_x[n-1] - in_x[0]) / static_cast<long double>(n - 1);
+        if(!(hbar > 0.0L)){ return false; }
+        // 判定を1本あたりの許容 tol に移す。(n-1) max|h_i - hbar| <= hbar/2 と同値で
+        // ある。max を持たずに1本でも外れた時点で抜けるので、非等間隔の格子は先頭
+        // 数本で判定が終わる。
+        const long double tol = 0.5L * hbar / static_cast<long double>(n - 1);
+        for(std::size_t i = 0; i + 1 < n; ++i){
+            const long double dev = (in_x[i+1] - in_x[i]) - hbar;
+            if(dev > tol || dev < -tol){ return false; }
+        }
+        out_inv_h = 1.0L / hbar;
+        return true;
     }
 
     /*!
@@ -350,40 +446,33 @@ private:
         }
     }
 
-    /*!
-     * \brief Thomas法の前進代入と後退代入。_thomas_factor の結果を右辺に適用する。
-     *
-     * a と cp と den は _thomas_factor に渡した / から返ったものをそのまま渡す。
-     * out は d と別の実体であること。out を作業領域に使う。
-     *
-     * 前進代入の結果 dp を out に直接置き、後退代入をその場で行う。out[k] を読む
-     * 時点で out[k] はまだ dp[k] のままであり、out[k+1] は確定済みなので、別に
-     * dp を持つ場合と同じ値を同じ順序で作る。節点数に比例する配列が1本減る。
-     */
-    static void _thomas_solve(
-        const std::vector<long double> &a, const std::vector<long double> &cp,
-        const std::vector<long double> &den, const std::vector<long double> &d,
-        std::vector<long double> &out)
-    {
-        const std::size_t n = den.size();
-        out.assign(n, 0.0L);
-        out[0] = d[0] / den[0];
-        for(std::size_t i = 1; i < n; ++i){
-            out[i] = (d[i] - a[i]*out[i-1]) / den[i];
-        }
-        for(std::size_t k = n - 1; k-- > 0; ){
-            out[k] = out[k] - cp[k]*out[k+1];
-        }
-    }
+    // [ORIG] 単一右辺の _thomas_solve は呼び出し元が無くなったので削除した。
+    // [ORIG] _thomas を融合形へ戻した結果、右辺1本の経路は _thomas_factor を
+    // [ORIG] 経由しなくなり、この関数を呼ぶ経路が残らない。
+    // [ORIG]     static void _thomas_solve(
+    // [ORIG]         const std::vector<long double> &a, const std::vector<long double> &cp,
+    // [ORIG]         const std::vector<long double> &den, const std::vector<long double> &d,
+    // [ORIG]         std::vector<long double> &out)
+    // [ORIG]     {
+    // [ORIG]         const std::size_t n = den.size();
+    // [ORIG]         out.assign(n, 0.0L);
+    // [ORIG]         out[0] = d[0] / den[0];
+    // [ORIG]         for(std::size_t i = 1; i < n; ++i){
+    // [ORIG]             out[i] = (d[i] - a[i]*out[i-1]) / den[i];
+    // [ORIG]         }
+    // [ORIG]         for(std::size_t k = n - 1; k-- > 0; ){
+    // [ORIG]             out[k] = out[k] - cp[k]*out[k+1];
+    // [ORIG]         }
+    // [ORIG]     }
 
     /*!
      * \brief 同一の分解に対して右辺2本を1つのループで解く。
      *
-     * _thomas_solve を2回呼ぶのと値は同一である。ループを分けない理由は依存の鎖に
+     * 右辺ごとに別のループで解くのと値は同一である。ループを分けない理由は依存の鎖に
      * ある。前進代入の out[i] は out[i-1] を待つので、鎖1本あたり1反復につき除算
      * 1回分の遅延が乗る。2本の鎖は互いに独立なので、同じループに置けば遅延が重なり、
      * 前進代入の段に限れば分けた場合の半分の反復遅延で済む。
-     * 実測は S2e の実装記録にある。周期境界条件はこの経路しか使わない。
+     * 実測は S2e と S2b の実装記録にある。周期境界条件はこの経路しか使わない。
      */
     static void _thomas_solve2(
         const std::vector<long double> &a, const std::vector<long double> &cp,
@@ -409,7 +498,13 @@ private:
     /*!
      * \brief Thomas法。三重対角系 a_i m_{i-1} + b_i m_i + c_i m_{i+1} = d_i を解く。
      *
-     * 右辺が1本の場合に使う。分解と求解を続けて呼ぶだけである。
+     * 右辺が1本の場合に使う。分解と前進代入を1つのループで行う。
+     * 分解を _thomas_factor に、前進代入と後退代入を別の段に分ける形も書けるが、
+     * そうすると cp の鎖と dp の鎖が別々のループに入って除算の遅延が重ならず、
+     * 除算の回数を減らしたにもかかわらず実行時間が伸びる。S2e がその形を採り、
+     * 自然・固定・not-a-knot の3経路が -O3 で1.13倍から1.32倍、-O2 で1.50倍から
+     * 1.58倍に遅くなった。分解の使い回しに意味があるのは右辺が複数ある場合だけで
+     * あり、それは _solve_periodic の経路に限られる。
      */
     static void _thomas(
         const std::string &tag,
@@ -417,10 +512,36 @@ private:
         const std::vector<long double> &c, const std::vector<long double> &d,
         std::vector<long double> &out)
     {
-        std::vector<long double> cp, den;
-        _thomas_factor(tag, a, b, c, cp, den);
-        _thomas_solve(a, cp, den, d, out);
+        const std::size_t n = b.size();
+        std::vector<long double> cp(n, 0.0L), dp(n, 0.0L);
+        if(b[0] == 0.0L){
+            throw std::invalid_argument(tag + "singular system");
+        }
+        cp[0] = c[0] / b[0];
+        dp[0] = d[0] / b[0];
+        for(std::size_t i = 1; i < n; ++i){
+            const long double den = b[i] - a[i]*cp[i-1];
+            if(den == 0.0L){
+                throw std::invalid_argument(tag + "singular system");
+            }
+            cp[i] = c[i] / den;
+            dp[i] = (d[i] - a[i]*dp[i-1]) / den;
+        }
+        out.assign(n, 0.0L);
+        out[n-1] = dp[n-1];
+        for(std::size_t k = n - 1; k-- > 0; ){
+            out[k] = dp[k] - cp[k]*out[k+1];
+        }
     }
+
+    // [ORIG] S2e の _thomas は次であった。分解と求解の2段に分けていた。
+    // [ORIG]     static void _thomas(const std::string &tag, ... , std::vector<long double> &out)
+    // [ORIG]     {
+    // [ORIG]         std::vector<long double> cp, den;
+    // [ORIG]         _thomas_factor(tag, a, b, c, cp, den);
+    // [ORIG]         _thomas_solve(a, cp, den, d, out);
+    // [ORIG]     }
+    // [ORIG] 上の融合形は S2d 以前 (5372d8b) の _thomas と逐語で同一である。
 
     // [ORIG] 旧 _thomas は分解と求解を1つの関数に持っていた。同一行列に対して右辺
     // [ORIG] ごとに cp を作り直すため、周期境界条件で前進消去が2回走っていた。
@@ -616,6 +737,11 @@ private:
             // [ORIG]             _thomas(tag, a, b, c, d, m);
         }
 
+        // 等間隔かどうかの判定はここで1回だけ行い、結果を保持する。評価のたびに
+        // 走査しない。_is_uniform は読むだけで送出しない。
+        long double inv_h = 0.0L;
+        const bool uni = _is_uniform(in_x, inv_h);
+
         // 状態更新はここ1箇所である。送出しうる複製を先に済ませてから swap するので、
         // 例外が飛んだ場合もメンバは呼び出し前のまま (3本の長さが揃ったまま) である。
         std::vector<long double> xx = in_x;
@@ -623,6 +749,8 @@ private:
         x_.swap(xx);
         y_.swap(yy);
         m_.swap(m);
+        uniform_ = uni;
+        inv_h_   = inv_h;
         // [ORIG]         x_ = in_x;
         // [ORIG]         y_ = in_y;
         // [ORIG]         m_.swap(m);

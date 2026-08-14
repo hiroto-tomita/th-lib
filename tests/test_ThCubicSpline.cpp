@@ -2,7 +2,7 @@
  * \file test_ThCubicSpline.cpp
  * \brief ThCubicSpline の受け入れ検査。ctest から実行する。
  *
- * 検査関数は8本である。check() の呼び出しはこれより多い。
+ * 検査関数は9本である。check() の呼び出しはこれより多い。
  *
  *   U1 節点の再現
  *   U2 1階微分の連続 (三重対角系の残差)
@@ -12,7 +12,9 @@
  *   U6 収束次数
  *   U7 not-a-knot
  *   U8 周期境界条件
+ *   U9 区間索引
  *
+ * [ORIG]  * 検査関数は8本である。check() の呼び出しはこれより多い。
  * [ORIG]  * 検査は6項目である。
  *
  * 参照の取り方。被補間関数は閉形式で与え、その微分も解析的に書く。
@@ -33,6 +35,9 @@
 #include <vector>
 
 typedef long double LD;
+
+//! x87拡張倍精度の計算機イプシロン。2^-63 = 1.084e-19。
+static const LD LDEPS = std::numeric_limits<LD>::epsilon();
 
 static int g_fail = 0;
 static void check(bool ok, const char *tag)
@@ -652,6 +657,130 @@ static void testU8()
 }
 
 // =====================================================================
+// U9: 区間索引
+// =====================================================================
+/*!
+ * \brief 等間隔格子の O(1) 索引が二分探索と同じ区間を返すことを見る。
+ *
+ * 検査側で二分探索と3次多項式を組み立て、Eval と全ビット比較する。両者の算術は
+ * 逐語で同一なので、値が1ビットでも違えば返った区間が違う。節点そのものは、
+ * 隣の区間の多項式で評価しても同じ値になるため検出力を持たない。区間の内点と
+ * 節点の nextafter 近傍を取る。
+ */
+static LD eval_ref(const ThCubicSpline &s, LD x)
+{
+    std::size_t lo = 0;
+    std::size_t hi = s.Size() - 1;
+    while(hi - lo > 1){
+        const std::size_t mid = (lo + hi) / 2;
+        if(s.NodeX(mid) <= x) lo = mid;
+        else                  hi = mid;
+    }
+    const LD h = s.NodeX(lo+1) - s.NodeX(lo);
+    const LD A = (s.NodeX(lo+1) - x) / h;
+    const LD B = 1.0L - A;
+    return A*s.NodeY(lo) + B*s.NodeY(lo+1)
+         + ((A*A*A - A)*s.SecondDeriv(lo) + (B*B*B - B)*s.SecondDeriv(lo+1)) * (h*h) / 6.0L;
+}
+
+/*!
+ * \brief 等間隔からの傾きが判定の境界に接する格子。
+ *
+ * h_i = hbar + s (i - (n-2)/2)、s = hbar/(n(n-1)) とすると
+ * (n-1) max|h_i - hbar| は hbar/2 のすぐ下になり、_is_uniform を通る。
+ * 一方で節点位置は等間隔位置から最大 hbar/8 程度ずれるので、候補の索引が1つ
+ * ずれる点が現れる。補正の経路を踏ませるための格子である。
+ */
+static std::vector<LD> ramp_grid(LD x0, LD x1, std::size_t n)
+{
+    const LD hbar = (x1 - x0) / static_cast<LD>(n - 1);
+    const LD s = hbar / (static_cast<LD>(n) * static_cast<LD>(n - 1));
+    std::vector<LD> x(n);
+    x[0] = x0;
+    for(std::size_t i = 0; i + 1 < n; ++i){
+        const LD hi = hbar + s * (static_cast<LD>(i) - static_cast<LD>(n - 2) / 2.0L);
+        x[i+1] = x[i] + hi;
+    }
+    return x;
+}
+
+//! kind = 0 等間隔、1 非等間隔 ($t^2$)、2 傾きが判定の境界に接する格子。
+static std::vector<LD> make_grid(int kind, LD x0, LD x1, std::size_t n)
+{
+    if(kind == 0) return uniform_grid(x0, x1, n);
+    if(kind == 1) return squeezed_grid(x0, x1, n);
+    return ramp_grid(x0, x1, n);
+}
+
+static void testU9()
+{
+    struct Case { const char *name; int kind; std::size_t n; bool want_uniform; };
+    const Case cs[7] = {
+        { "uniform n=5",    0,   5, true  },
+        { "uniform n=33",   0,  33, true  },
+        { "uniform n=257",  0, 257, true  },
+        { "squeezed n=33",  1,  33, false },
+        { "squeezed n=257", 1, 257, false },
+        { "ramp n=33",      2,  33, true  },
+        { "ramp n=257",     2, 257, true  },
+    };
+    bool ok_flag = true;
+    bool ok_same = true;
+    long long compared = 0;
+    long long mismatched = 0;
+    for(int q = 0; q < 7; ++q){
+        const std::size_t n = cs[q].n;
+        const std::vector<LD> x = make_grid(cs[q].kind, 0.2L, 3.0L, n);
+        ThCubicSpline s;
+        s.BuildNatural(x, apply(fref, x));
+        if(s.IsUniformGrid() != cs[q].want_uniform){
+            std::printf("      U9 %s : IsUniformGrid = %d, expected %d\n",
+                        cs[q].name, static_cast<int>(s.IsUniformGrid()),
+                        static_cast<int>(cs[q].want_uniform));
+            ok_flag = false;
+        }
+        /*
+         * 仮定する刻みが hbar から外れると、補正が正しい区間まで walk するので
+         * 結果は変わらないが歩数が O(n) に伸びる。値では検出できないので、
+         * 刻みそのものを見る。
+         */
+        const LD hbar = (s.NodeX(n-1) - s.NodeX(0)) / static_cast<LD>(n - 1);
+        const LD step = s.UniformStep();
+        const bool step_ok = cs[q].want_uniform
+                           ? (std::fabs(step / hbar - 1.0L) <= 8.0L * LDEPS)
+                           : (step == 0.0L);
+        if(!step_ok){
+            std::printf("      U9 %s : UniformStep = %.6Lg, hbar = %.6Lg\n",
+                        cs[q].name, step, hbar);
+            ok_flag = false;
+        }
+        for(std::size_t j = 0; j + 1 < n; ++j){
+            const LD xa = s.NodeX(j);
+            const LD xb = s.NodeX(j+1);
+            LD probe[9];
+            int np = 0;
+            for(int k = 0; k <= 6; ++k){
+                probe[np++] = xa + (xb - xa) * (static_cast<LD>(k) / 6.0L);
+            }
+            probe[np++] = std::nextafterl(xa, xb);
+            probe[np++] = std::nextafterl(xb, xa);
+            for(int p = 0; p < np; ++p){
+                const LD xp = probe[p];
+                if(!(xp >= s.NodeX(0) && xp <= s.NodeX(n-1))) continue;
+                ++compared;
+                if(s.Eval(xp) != eval_ref(s, xp)){
+                    ++mismatched;
+                    ok_same = false;
+                }
+            }
+        }
+    }
+    std::printf("      U9 compared %lld points, mismatched %lld\n", compared, mismatched);
+    check(ok_flag, "U9a uniform grid detection agrees with the grid construction");
+    check(ok_same, "U9b O(1) interval index returns the same interval as the bisection");
+}
+
+// =====================================================================
 int main()
 {
     testU1();
@@ -662,6 +791,7 @@ int main()
     testU6();
     testU7();
     testU8();
+    testU9();
     std::printf("%s  failures = %d\n", g_fail ? "RESULT FAIL" : "RESULT OK", g_fail);
     return g_fail ? 1 : 0;
 }
