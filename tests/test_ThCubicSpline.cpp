@@ -98,6 +98,45 @@ static LD deriv_at_right(const ThCubicSpline &s, std::size_t j)
          + (h / 6.0L) * (s.SecondDeriv(j) + 2.0L*s.SecondDeriv(j+1));
 }
 
+/*!
+ * \brief 内点 i = 1 ... n-2 における S' の左右の極限の最大相対差。
+ *
+ * 三重対角系の内点の行そのものである。係数を1つでも取り違えれば残差として現れる。
+ */
+static LD interior_c1_gap(const ThCubicSpline &s)
+{
+    const std::size_t n = s.Size();
+    LD scale = 0.0L;
+    for(std::size_t j = 0; j + 1 < n; ++j){
+        const LD dl = std::fabs(deriv_at_left(s, j));
+        const LD dr = std::fabs(deriv_at_right(s, j));
+        if(dl > scale) scale = dl;
+        if(dr > scale) scale = dr;
+    }
+    LD worst = 0.0L;
+    for(std::size_t i = 1; i + 1 < n; ++i){
+        const LD gap = std::fabs(deriv_at_right(s, i-1) - deriv_at_left(s, i)) / scale;
+        if(gap > worst) worst = gap;
+    }
+    return worst;
+}
+
+/*!
+ * \brief 周期の巻き戻し。S'(x_0) と S'(x_{n-1}) の相対差。
+ *
+ * 巡回三重対角系の行0である。角成分 beta と b_0、c_0、d_0 がここに現れる。
+ */
+static LD wrap_c1_gap(const ThCubicSpline &s)
+{
+    const std::size_t n = s.Size();
+    LD scale = 0.0L;
+    for(std::size_t j = 0; j + 1 < n; ++j){
+        const LD dl = std::fabs(deriv_at_left(s, j));
+        if(dl > scale) scale = dl;
+    }
+    return std::fabs(deriv_at_left(s, 0) - deriv_at_right(s, n-2)) / scale;
+}
+
 //! 区間ごとに per_interval 点を取って最大絶対誤差を返す。区間 [jb, je) のみ見る。
 static LD max_err(const ThCubicSpline &s, LD (*f)(LD),
                   std::size_t jb, std::size_t je, int per_interval)
@@ -163,17 +202,21 @@ static void testU2()
             if(bc == 0) s.BuildNatural(x, y);
             else        s.BuildClamped(x, y, fpref(x.front()), fpref(x.back()));
 
-            LD scale = 0.0L;
-            for(std::size_t j = 0; j + 1 < x.size(); ++j){
-                const LD dl = std::fabs(deriv_at_left(s, j));
-                const LD dr = std::fabs(deriv_at_right(s, j));
-                if(dl > scale) scale = dl;
-                if(dr > scale) scale = dr;
-            }
-            for(std::size_t i = 1; i + 1 < x.size(); ++i){
-                const LD gap = std::fabs(deriv_at_right(s, i-1) - deriv_at_left(s, i));
-                if(gap / scale > worst) worst = gap / scale;
-            }
+            const LD gap = interior_c1_gap(s);
+            if(gap > worst) worst = gap;
+            // [ORIG]             LD scale = 0.0L;
+            // [ORIG]             for(std::size_t j = 0; j + 1 < x.size(); ++j){
+            // [ORIG]                 const LD dl = std::fabs(deriv_at_left(s, j));
+            // [ORIG]                 const LD dr = std::fabs(deriv_at_right(s, j));
+            // [ORIG]                 if(dl > scale) scale = dl;
+            // [ORIG]                 if(dr > scale) scale = dr;
+            // [ORIG]             }
+            // [ORIG]             for(std::size_t i = 1; i + 1 < x.size(); ++i){
+            // [ORIG]                 const LD gap = std::fabs(deriv_at_right(s, i-1) - deriv_at_left(s, i));
+            // [ORIG]                 if(gap / scale > worst) worst = gap / scale;
+            // [ORIG]             }
+            // [ORIG] 同一の計算を U8 でも要するため interior_c1_gap へ括り出した。
+            // [ORIG] 走査の範囲と scale の取り方は変えていない。
         }
     }
     std::printf("      U2 max |S'(x_i-) - S'(x_i+)|/max|S'| = %.6Lg\n", worst);
@@ -270,6 +313,22 @@ static void body_per_short() { ThCubicSpline s; const std::vector<LD> x = unifor
 //! 周期境界条件は y_0 != y_{n-1} を受け付けない。
 static void body_per_open()  { ThCubicSpline s; const std::vector<LD> x = uniform_grid(0.0L, 1.0L, 6);
                                std::vector<LD> y(6, 1.0L); y[5] = 1.5L; s.BuildPeriodic(x, y); }
+//! in_y の Inf を受け付けない。自然境界条件でも弾く。
+static void body_inf_y()     { ThCubicSpline s; const std::vector<LD> x = uniform_grid(0.0L, 1.0L, 6);
+                               std::vector<LD> y = apply(fref, x);
+                               y[3] = std::numeric_limits<LD>::infinity();
+                               s.BuildNatural(x, y); }
+/*!
+ * \brief in_y の内点の NaN を受け付けない。
+ *
+ * y_0 == y_{n-1} は成立しているので周期性の検査は通る。有限性の検査だけが弾く。
+ * 両者を分けていない実装では、端が NaN の場合にのみ (NaN 同士の比較が偽になる
+ * 副作用で) 弾かれ、内点の NaN は素通りしていた。
+ */
+static void body_nan_y()     { ThCubicSpline s; const std::vector<LD> x = uniform_grid(0.0L, 1.0L, 6);
+                               std::vector<LD> y(6, 1.0L);
+                               y[3] = std::numeric_limits<LD>::quiet_NaN();
+                               s.BuildPeriodic(x, y); }
 
 static void testU5()
 {
@@ -282,16 +341,22 @@ static void testU5()
                  && throws_invalid(body_nan)
                  && throws_invalid(body_nak_short)
                  && throws_invalid(body_per_short)
-                 && throws_invalid(body_per_open);
-    check(ok, "U5 exception contract (10 violations)");
+                 && throws_invalid(body_per_open)
+                 && throws_invalid(body_inf_y)
+                 && throws_invalid(body_nan_y);
+    check(ok, "U5 exception contract (12 violations)");
+    // [ORIG]     check(ok, "U5 exception contract (10 violations)");
     // [ORIG]     check(ok, "U5 exception contract (7 violations)");
 
     ThCubicSpline s;
     const std::vector<LD> x = uniform_grid(0.2L, 3.0L, 9);
-    check(!s.IsReady() && !s.IsInRange(1.0L), "U5b InRange is false before Build");
+    check(!s.IsReady() && !s.IsInRange(1.0L), "U5b IsInRange is false before BuildNatural");
     s.BuildNatural(x, apply(fref, x));
     check(s.IsReady() && s.IsInRange(0.2L) && s.IsInRange(3.0L) && !s.IsInRange(3.1L),
-          "U5c InRange after Build");
+          "U5c IsInRange after BuildNatural");
+    // [ORIG]     check(!s.IsReady() && !s.IsInRange(1.0L), "U5b InRange is false before Build");
+    // [ORIG]           "U5c InRange after Build");
+    // [ORIG] タグが改名前の InRange と Build を指していた。
 }
 
 // =====================================================================
@@ -392,8 +457,11 @@ static void testU7()
      * not-a-knot は端でも4次だが、粗い格子では比が下から16へ近づく前漸近域に
      * ある。判定は最後の比を 16 ± 2 に置き、途中の比には 12 以上のみを課す。
      * 2次へ退化すれば比は 4 付近になるので、この下限で検出できる。
+     * 下端を 21 から 41 へ上げてある。21 起点では最初の比が 12.644 で下限 12 に
+     * 対する余裕が 5% しかなく、丸めの変化で落ちうるためである。
      */
-    const std::size_t nn[5] = { 21, 41, 81, 161, 321 };
+    const std::size_t nn[5] = { 41, 81, 161, 321, 641 };
+    // [ORIG]     const std::size_t nn[5] = { 21, 41, 81, 161, 321 };
     LD ek[5], en[5];
     for(int s5 = 0; s5 < 5; ++s5){
         const std::vector<LD> x = uniform_grid(0.2L, 3.0L, nn[s5]);
@@ -415,6 +483,28 @@ static void testU7()
         if(s5 + 2 == 5 && !(rk >= 14.0L && rk <= 18.0L)) ok = false;
     }
     check(ok, "U7c not-a-knot keeps order 4 at the end");
+
+    /*
+     * 宣言した下限 n = 4 と n = 5。n = 4 では2つの not-a-knot 条件が x_1 と x_2 に
+     * 課され、全域が1つの3次多項式になる。したがって3次多項式の厳密再現は下限でも
+     * 成り立つ。等間隔と非等間隔の双方を見る。
+     */
+    LD worst_small = 0.0L;
+    for(int q = 0; q < 4; ++q){
+        const std::size_t n = (q < 2) ? 4 : 5;
+        const std::vector<LD> x = (q % 2 == 0) ? uniform_grid(0.2L, 3.0L, n)
+                                               : squeezed_grid(0.2L, 3.0L, n);
+        ThCubicSpline s;
+        s.BuildNotAKnot(x, apply(fcub, x));
+        LD scale = 0.0L;
+        for(std::size_t i = 0; i < n; ++i){
+            if(std::fabs(fcub(x[i])) > scale) scale = std::fabs(fcub(x[i]));
+        }
+        const LD e = max_err(s, fcub, 0, s.Size()-1, 7) / scale;
+        if(e > worst_small) worst_small = e;
+    }
+    std::printf("      U7 max |S-f|/max|f| for cubic f at n = 4, 5 = %.6Lg\n", worst_small);
+    check(worst_small <= 1.0e-16L, "U7d not-a-knot reproduces a cubic at n = 4 and n = 5");
 }
 
 // =====================================================================
@@ -428,27 +518,63 @@ static void testU8()
 {
     const LD two_pi = 2.0L * 3.14159265358979323846264338327950288L;
 
-    // m_0 == m_{n-1} が厳密であること、S' が両端で一致すること。
+    /*
+     * 巡回三重対角系の全行の残差を見る。
+     * 行1から行 N-1 は内点 1 ... n-2 における S' の連続であり、角成分 alpha
+     * (A[N-1][0] = h_{n-2}/6) は行 N-1 に現れる。行0は巻き戻し S'(x_0) = S'(x_{n-1})
+     * であり、角成分 beta (A[0][N-1]) と b_0、c_0、d_0 がここに現れる。
+     *
+     * 等間隔格子では h_0 = h_{n-2} となって h_first と h_last が区別できないため、
+     * 非等間隔格子を必ず含める。squeezed_grid は h_last/h_first が 2(n-1) 程度に
+     * なるので、両者の取り違えは相対 10^-1 の残差として出る。
+     *
+     * m_0 == m_{n-1} は求解の結果ではない。実装が m[n-1] = m[0] と無条件に代入して
+     * いるため常に真であり、検査として情報を持たない。ここでは見ない。
+     */
     {
-        const std::size_t n = 33;
-        const std::vector<LD> x = uniform_grid(0.0L, two_pi, n);
-        std::vector<LD> y = apply(fper, x);
-        y[n-1] = y[0]; // 端の丸めをそろえる
-        ThCubicSpline s;
-        s.BuildPeriodic(x, y);
-        const bool m_same = (s.SecondDeriv(0) == s.SecondDeriv(n-1));
-        const LD dl = deriv_at_left(s, 0);          // S'(x_0)
-        const LD dr = deriv_at_right(s, n-2);       // S'(x_{n-1})
-        LD scale = 0.0L;
-        for(std::size_t j = 0; j + 1 < n; ++j){
-            const LD t = std::fabs(deriv_at_left(s, j));
-            if(t > scale) scale = t;
+        const std::size_t nn[3] = { 33, 17, 8 };
+        LD worst_in = 0.0L;
+        LD worst_wrap = 0.0L;
+        for(int q = 0; q < 6; ++q){
+            const std::size_t n = nn[q / 2];
+            const std::vector<LD> x = (q % 2 == 0) ? uniform_grid(0.0L, two_pi, n)
+                                                   : squeezed_grid(0.0L, two_pi, n);
+            std::vector<LD> y = apply(fper, x);
+            y[n-1] = y[0]; // 端の丸めをそろえる
+            ThCubicSpline s;
+            s.BuildPeriodic(x, y);
+            const LD gi = interior_c1_gap(s);
+            const LD gw = wrap_c1_gap(s);
+            if(gi > worst_in)   worst_in   = gi;
+            if(gw > worst_wrap) worst_wrap = gw;
         }
-        const LD gap = std::fabs(dl - dr) / scale;
-        std::printf("      U8 |S'(x_0) - S'(x_{n-1})|/max|S'| = %.6Lg\n", gap);
-        check(m_same, "U8a periodic BC gives m_0 == m_{n-1} exactly");
-        check(gap <= 1.0e-16L, "U8b periodic BC matches the first derivative at both ends");
+        std::printf("      U8 max interior |S'(x_i-) - S'(x_i+)|/max|S'| = %.6Lg\n", worst_in);
+        std::printf("      U8 max wrap |S'(x_0) - S'(x_{n-1})|/max|S'| = %.6Lg\n", worst_wrap);
+        check(worst_in   <= 1.0e-16L, "U8a periodic BC keeps S' continuous at the interior nodes");
+        check(worst_wrap <= 1.0e-16L, "U8b periodic BC matches the first derivative at both ends");
     }
+    // [ORIG]     // m_0 == m_{n-1} が厳密であること、S' が両端で一致すること。
+    // [ORIG]     {
+    // [ORIG]         const std::size_t n = 33;
+    // [ORIG]         const std::vector<LD> x = uniform_grid(0.0L, two_pi, n);
+    // [ORIG]         std::vector<LD> y = apply(fper, x);
+    // [ORIG]         y[n-1] = y[0]; // 端の丸めをそろえる
+    // [ORIG]         ThCubicSpline s;
+    // [ORIG]         s.BuildPeriodic(x, y);
+    // [ORIG]         const bool m_same = (s.SecondDeriv(0) == s.SecondDeriv(n-1));
+    // [ORIG]         const LD dl = deriv_at_left(s, 0);          // S'(x_0)
+    // [ORIG]         const LD dr = deriv_at_right(s, n-2);       // S'(x_{n-1})
+    // [ORIG]         LD scale = 0.0L;
+    // [ORIG]         for(std::size_t j = 0; j + 1 < n; ++j){
+    // [ORIG]             const LD t = std::fabs(deriv_at_left(s, j));
+    // [ORIG]             if(t > scale) scale = t;
+    // [ORIG]         }
+    // [ORIG]         const LD gap = std::fabs(dl - dr) / scale;
+    // [ORIG]         std::printf("      U8 |S'(x_0) - S'(x_{n-1})|/max|S'| = %.6Lg\n", gap);
+    // [ORIG]         check(m_same, "U8a periodic BC gives m_0 == m_{n-1} exactly");
+    // [ORIG]         check(gap <= 1.0e-16L, "U8b periodic BC matches the first derivative at both ends");
+    // [ORIG]     }
+    // [ORIG] 等間隔格子1本だけで測っており、角成分と行0の係数の誤りを検出できなかった。
 
     // 収束次数。周期関数に対しては端も内部も O(h^4) である。
     {
@@ -487,6 +613,41 @@ static void testU8()
         }
         std::printf("      U8 max |S'(x_i) - f'(x_i)| = %.6Lg\n", worst);
         check(worst <= 1.0e-5L, "U8d periodic BC reproduces the first derivative");
+    }
+
+    /*
+     * 宣言した下限 n = 4 と n = 5。未知数は n-1 個であり、n = 4 では Sherman-Morrison
+     * の修正が大きさ3の系に対して働く。等間隔と非等間隔の双方を見る。
+     */
+    {
+        LD worst_node = 0.0L;
+        LD worst_in   = 0.0L;
+        LD worst_wrap = 0.0L;
+        for(int q = 0; q < 4; ++q){
+            const std::size_t n = (q < 2) ? 4 : 5;
+            const std::vector<LD> x = (q % 2 == 0) ? uniform_grid(0.0L, two_pi, n)
+                                                   : squeezed_grid(0.0L, two_pi, n);
+            std::vector<LD> y = apply(fper, x);
+            y[n-1] = y[0];
+            ThCubicSpline s;
+            s.BuildPeriodic(x, y);
+            LD scale = 0.0L;
+            for(std::size_t i = 0; i < n; ++i){
+                if(std::fabs(y[i]) > scale) scale = std::fabs(y[i]);
+            }
+            for(std::size_t i = 0; i < n; ++i){
+                const LD e = std::fabs(s.Eval(x[i]) - y[i]) / scale;
+                if(e > worst_node) worst_node = e;
+            }
+            const LD gi = interior_c1_gap(s);
+            const LD gw = wrap_c1_gap(s);
+            if(gi > worst_in)   worst_in   = gi;
+            if(gw > worst_wrap) worst_wrap = gw;
+        }
+        std::printf("      U8 n = 4, 5: node %.6Lg  interior %.6Lg  wrap %.6Lg\n",
+                    worst_node, worst_in, worst_wrap);
+        check(worst_node <= 1.0e-18L && worst_in <= 1.0e-16L && worst_wrap <= 1.0e-16L,
+              "U8e periodic BC holds at the lower bound n = 4 and n = 5");
     }
 }
 

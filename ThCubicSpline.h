@@ -3,7 +3,9 @@
 
 /*!
  * \file ThCubicSpline.h
- * \brief 数表から3次スプライン補間関数を作る。自然境界条件と固定境界条件。
+ * [ORIG]  * \brief 数表から3次スプライン補間関数を作る。自然境界条件と固定境界条件。
+ * [ORIG] S2dで端点条件を4種に広げたが \brief が2種のままであった。
+ * \brief 数表から3次スプライン補間関数を作る。自然・固定・not-a-knot・周期の4種の端点条件。
  *
  * =========================================================
  *  単位系
@@ -100,7 +102,11 @@
  * 枢軸が厳密に0になる。縮約の向きは内側でなければならない。
  *
  * 周期境界条件は巡回三重対角になる。角の2成分を Sherman-Morrison 公式で
- * 外し、三重対角の求解2回に帰着させる。u = (gamma, 0, ..., 0, alpha)、
+ * 外し、三重対角の右辺2本に帰着させる。行列は2本で共通なので前進消去は1回で
+ * よく、除算の回数は 4n から 3n に下がる。
+ * [ORIG]  * 外し、三重対角の求解2回に帰着させる。u = (gamma, 0, ..., 0, alpha)、
+ * [ORIG] 求解2回とは書いていたが、実装は分解も2回行っていた。
+ * u = (gamma, 0, ..., 0, alpha)、
  * v = (1, 0, ..., 0, beta/gamma) と置き、gamma = -b_0 を選ぶ。この選び方は
  * 修正後の b_0 を 2 b_0 に、b_{N-1} を b_{N-1} + alpha beta / b_0 にするので、
  * どちらも優対角性を強める側に働く。
@@ -117,14 +123,24 @@
  * =========================================================
  * 定義域外と契約違反は std::invalid_argument を送出する。無言で外挿しない。
  * 検査するのは、節点数が下限未満 (自然と固定は2、not-a-knot と周期は4)、
- * in_x と in_y のサイズ不一致、in_x が狭義単調増加でないこと、周期境界条件で
- * y_0 != y_{n-1} であること、構築前の Eval の呼び出し、x が [x_0, x_{n-1}] の
- * 外にあること (NaN を含む) である。
+ * in_x と in_y のサイズ不一致、in_x が狭義単調増加でないこと、in_y に非有限値が
+ * あること、周期境界条件で y_0 != y_{n-1} であること、構築前の Eval の呼び出し、
+ * x が [x_0, x_{n-1}] の外にあること (NaN を含む) である。
  * 加えて、前進消去の分母が0になった場合も送出する。自然・固定・周期では
  * 優対角性により到達しない。
  *
- * in_y の値が有限であることは検査しない。Inf や NaN を渡した場合、それらは
- * 右辺を通って m_i 全体に伝播する。呼び出し側の責務とする。
+ * in_y の有限性は全要素を std::isfinite で検査する。周期性の検査 y_0 == y_{n-1}
+ * とは独立した検査であり、NaN が周期性の検査で偶然弾かれること (NaN 同士の比較が
+ * 偽になること) に依存しない。in_x の NaN は狭義単調増加の検査が弾く。
+ *
+ * [ORIG]  * 検査するのは、節点数が下限未満 (自然と固定は2、not-a-knot と周期は4)、
+ * [ORIG]  * in_x と in_y のサイズ不一致、in_x が狭義単調増加でないこと、周期境界条件で
+ * [ORIG]  * y_0 != y_{n-1} であること、構築前の Eval の呼び出し、x が [x_0, x_{n-1}] の
+ * [ORIG]  * 外にあること (NaN を含む) である。
+ * [ORIG]  *
+ * [ORIG]  * in_y の値が有限であることは検査しない。Inf や NaN を渡した場合、それらは
+ * [ORIG]  * 右辺を通って m_i 全体に伝播する。呼び出し側の責務とする。
+ * [ORIG] S2eで有限性の検査を追加し、周期性の検査から分離した。
  *
  * [ORIG]  * 検査するのは、節点数が2未満、in_x と in_y のサイズ不一致、in_x が狭義単調
  * [ORIG]  * 増加でないこと、構築前の Eval の呼び出し、x が [x_0, x_{n-1}] の外にあること
@@ -134,8 +150,15 @@
  *  状態とスレッド安全性
  * =========================================================
  * 数表と2階微分をインスタンスが保持する。呼び出し側が3本のベクタを同期させる
- * 責任を負わない。Build を終えたインスタンスは const であり、複数スレッドから
- * 同時に Eval してよい。Build 中の共有は不可である。
+ * 責任を負わない。Build* を終えたインスタンスは const であり、複数スレッドから
+ * 同時に Eval してよい。Build* 中の共有は不可である。
+ *
+ * 3本のメンバはまとめて差し替える。Build* が例外を送出した場合、インスタンスは
+ * 呼び出し前の状態のまま (未構築なら未構築、構築済みなら前の数表のまま) である。
+ *
+ * [ORIG]  * 責任を負わない。Build を終えたインスタンスは const であり、複数スレッドから
+ * [ORIG]  * 同時に Eval してよい。Build 中の共有は不可である。
+ * [ORIG] Build は S2d で BuildNatural へ改名済みであり、この名前の関数は存在しない。
  *
  * =========================================================
  *  ここに無いもの
@@ -144,6 +167,7 @@
  * 前者は S2b、後者は S2c で追加する。現状の索引は毎回の二分探索である。
  */
 
+#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -292,11 +316,100 @@ private:
     }
 
     /*!
-     * \brief Thomas法。三重対角系 a_i m_{i-1} + b_i m_i + c_i m_{i+1} = d_i を解く。
+     * \brief Thomas法の前進消去。三重対角行列を分解する。右辺に依存しない。
+     *
+     * 消去係数 out_cp[i] = c_i / (b_i - a_i cp_{i-1}) と、その分母 out_den[i] を返す。
+     * 同じ行列に対して右辺が複数ある場合、この段は1回で足りる。周期境界条件が
+     * Sherman-Morrison で右辺2本を解くのがその場合にあたる。
      *
      * 分母が0になった場合は invalid_argument を送出する。自然・固定・周期では
      * 係数行列が狭義優対角なので到達しない。not-a-knot は消去後に優対角性を
      * 失いうるため、この検査が意味を持つ。
+     */
+    static void _thomas_factor(
+        const std::string &tag,
+        const std::vector<long double> &a, const std::vector<long double> &b,
+        const std::vector<long double> &c,
+        std::vector<long double> &out_cp, std::vector<long double> &out_den)
+    {
+        const std::size_t n = b.size();
+        out_cp.assign(n, 0.0L);
+        out_den.assign(n, 0.0L);
+        if(b[0] == 0.0L){
+            throw std::invalid_argument(tag + "singular system");
+        }
+        out_den[0] = b[0];
+        out_cp[0]  = c[0] / b[0];
+        for(std::size_t i = 1; i < n; ++i){
+            const long double den = b[i] - a[i]*out_cp[i-1];
+            if(den == 0.0L){
+                throw std::invalid_argument(tag + "singular system");
+            }
+            out_den[i] = den;
+            out_cp[i]  = c[i] / den;
+        }
+    }
+
+    /*!
+     * \brief Thomas法の前進代入と後退代入。_thomas_factor の結果を右辺に適用する。
+     *
+     * a と cp と den は _thomas_factor に渡した / から返ったものをそのまま渡す。
+     * out は d と別の実体であること。out を作業領域に使う。
+     *
+     * 前進代入の結果 dp を out に直接置き、後退代入をその場で行う。out[k] を読む
+     * 時点で out[k] はまだ dp[k] のままであり、out[k+1] は確定済みなので、別に
+     * dp を持つ場合と同じ値を同じ順序で作る。節点数に比例する配列が1本減る。
+     */
+    static void _thomas_solve(
+        const std::vector<long double> &a, const std::vector<long double> &cp,
+        const std::vector<long double> &den, const std::vector<long double> &d,
+        std::vector<long double> &out)
+    {
+        const std::size_t n = den.size();
+        out.assign(n, 0.0L);
+        out[0] = d[0] / den[0];
+        for(std::size_t i = 1; i < n; ++i){
+            out[i] = (d[i] - a[i]*out[i-1]) / den[i];
+        }
+        for(std::size_t k = n - 1; k-- > 0; ){
+            out[k] = out[k] - cp[k]*out[k+1];
+        }
+    }
+
+    /*!
+     * \brief 同一の分解に対して右辺2本を1つのループで解く。
+     *
+     * _thomas_solve を2回呼ぶのと値は同一である。ループを分けない理由は依存の鎖に
+     * ある。前進代入の out[i] は out[i-1] を待つので、鎖1本あたり1反復につき除算
+     * 1回分の遅延が乗る。2本の鎖は互いに独立なので、同じループに置けば遅延が重なり、
+     * 前進代入の段に限れば分けた場合の半分の反復遅延で済む。
+     * 実測は S2e の実装記録にある。周期境界条件はこの経路しか使わない。
+     */
+    static void _thomas_solve2(
+        const std::vector<long double> &a, const std::vector<long double> &cp,
+        const std::vector<long double> &den,
+        const std::vector<long double> &d1, const std::vector<long double> &d2,
+        std::vector<long double> &out1, std::vector<long double> &out2)
+    {
+        const std::size_t n = den.size();
+        out1.assign(n, 0.0L);
+        out2.assign(n, 0.0L);
+        out1[0] = d1[0] / den[0];
+        out2[0] = d2[0] / den[0];
+        for(std::size_t i = 1; i < n; ++i){
+            out1[i] = (d1[i] - a[i]*out1[i-1]) / den[i];
+            out2[i] = (d2[i] - a[i]*out2[i-1]) / den[i];
+        }
+        for(std::size_t k = n - 1; k-- > 0; ){
+            out1[k] = out1[k] - cp[k]*out1[k+1];
+            out2[k] = out2[k] - cp[k]*out2[k+1];
+        }
+    }
+
+    /*!
+     * \brief Thomas法。三重対角系 a_i m_{i-1} + b_i m_i + c_i m_{i+1} = d_i を解く。
+     *
+     * 右辺が1本の場合に使う。分解と求解を続けて呼ぶだけである。
      */
     static void _thomas(
         const std::string &tag,
@@ -304,27 +417,32 @@ private:
         const std::vector<long double> &c, const std::vector<long double> &d,
         std::vector<long double> &out)
     {
-        const std::size_t n = b.size();
-        std::vector<long double> cp(n, 0.0L), dp(n, 0.0L);
-        if(b[0] == 0.0L){
-            throw std::invalid_argument(tag + "singular system");
-        }
-        cp[0] = c[0] / b[0];
-        dp[0] = d[0] / b[0];
-        for(std::size_t i = 1; i < n; ++i){
-            const long double den = b[i] - a[i]*cp[i-1];
-            if(den == 0.0L){
-                throw std::invalid_argument(tag + "singular system");
-            }
-            cp[i] = c[i] / den;
-            dp[i] = (d[i] - a[i]*dp[i-1]) / den;
-        }
-        out.assign(n, 0.0L);
-        out[n-1] = dp[n-1];
-        for(std::size_t k = n - 1; k-- > 0; ){
-            out[k] = dp[k] - cp[k]*out[k+1];
-        }
+        std::vector<long double> cp, den;
+        _thomas_factor(tag, a, b, c, cp, den);
+        _thomas_solve(a, cp, den, d, out);
     }
+
+    // [ORIG] 旧 _thomas は分解と求解を1つの関数に持っていた。同一行列に対して右辺
+    // [ORIG] ごとに cp を作り直すため、周期境界条件で前進消去が2回走っていた。
+    // [ORIG]     static void _thomas(const std::string &tag, ... , std::vector<long double> &out)
+    // [ORIG]     {
+    // [ORIG]         const std::size_t n = b.size();
+    // [ORIG]         std::vector<long double> cp(n, 0.0L), dp(n, 0.0L);
+    // [ORIG]         if(b[0] == 0.0L){ throw std::invalid_argument(tag + "singular system"); }
+    // [ORIG]         cp[0] = c[0] / b[0];
+    // [ORIG]         dp[0] = d[0] / b[0];
+    // [ORIG]         for(std::size_t i = 1; i < n; ++i){
+    // [ORIG]             const long double den = b[i] - a[i]*cp[i-1];
+    // [ORIG]             if(den == 0.0L){ throw std::invalid_argument(tag + "singular system"); }
+    // [ORIG]             cp[i] = c[i] / den;
+    // [ORIG]             dp[i] = (d[i] - a[i]*dp[i-1]) / den;
+    // [ORIG]         }
+    // [ORIG]         out.assign(n, 0.0L);
+    // [ORIG]         out[n-1] = dp[n-1];
+    // [ORIG]         for(std::size_t k = n - 1; k-- > 0; ){ out[k] = dp[k] - cp[k]*out[k+1]; }
+    // [ORIG]     }
+    // [ORIG] 分割後も演算の順序と式は同一である。den[0] = b[0] なので dp[0] = d[0]/b[0]、
+    // [ORIG] den[i] = b[i] - a[i]*cp[i-1] なので cp[i] と dp[i] も同じ値を同じ順に作る。
 
     /*!
      * \brief 周期境界条件の巡回三重対角系を Sherman-Morrison で解く。
@@ -368,9 +486,15 @@ private:
         u[0]   = gamma;
         u[N-1] = alpha;
 
+        // 右辺は d と u の2本だが行列 (a, bb, c) は共通である。分解は1回でよい。
+        // pivot は前進消去の分母である。下の den (Sherman-Morrison の分母) とは別物。
+        std::vector<long double> cp, pivot;
+        _thomas_factor(tag, a, bb, c, cp, pivot);
         std::vector<long double> sy, sz;
-        _thomas(tag, a, bb, c, d, sy);
-        _thomas(tag, a, bb, c, u, sz);
+        _thomas_solve2(a, cp, pivot, d, u, sy, sz);
+        // [ORIG]         std::vector<long double> sy, sz;
+        // [ORIG]         _thomas(tag, a, bb, c, d, sy);
+        // [ORIG]         _thomas(tag, a, bb, c, u, sz);
 
         const long double vb  = beta / gamma;
         const long double den = 1.0L + sz[0] + vb*sz[N-1];
@@ -405,13 +529,22 @@ private:
                 throw std::invalid_argument(tag + "in_x is not strictly increasing");
             }
         }
+        // 有限性の検査。周期性の検査とは独立に行う。両者を分けないと、周期境界条件
+        // でのみ端の NaN が y_0 == y_{n-1} の否定で弾かれ、他の端点条件では素通りする。
+        for(std::size_t i = 0; i < n; ++i){
+            if(!std::isfinite(in_y[i])){
+                throw std::invalid_argument(tag + "in_y has a non-finite value");
+            }
+        }
         if(cond == kPeriodic && !(in_y[0] == in_y[n-1])){
             throw std::invalid_argument(tag + "in_y is not periodic (y_0 != y_{n-1})");
         }
 
         std::vector<long double> m;
+        bool solved = false;
         if(cond == kPeriodic){
             _solve_periodic(tag, in_x, in_y, m);
+            solved = true;
         }else{
             // 三重対角系 a_i m_{i-1} + b_i m_i + c_i m_{i+1} = d_i を組む。
             std::vector<long double> a(n, 0.0L), b(n, 0.0L), c(n, 0.0L), d(n, 0.0L);
@@ -467,20 +600,34 @@ private:
                 for(std::size_t i = 0; i < nr; ++i) m[i+1] = rm[i];
                 m[0]   = ((h0 + h1) * m[1]   - h0 * m[2])   / h1;
                 m[n-1] = ((hL + hR) * m[n-2] - hR * m[n-3]) / hL;
-                x_ = in_x;
-                y_ = in_y;
-                m_.swap(m);
-                return;
+                solved = true;
+                // [ORIG]                 x_ = in_x;
+                // [ORIG]                 y_ = in_y;
+                // [ORIG]                 m_.swap(m);
+                // [ORIG]                 return;
+                // [ORIG] not-a-knot 分岐だけが途中で返り、メンバ状態を関数末尾とは別に
+                // [ORIG] 更新していた。solved を立てて分岐は m を作るまでに閉じ、状態
+                // [ORIG] 更新を1箇所へ集約した。
             }else{
                 b[0]   = 1.0L; // m_0 = 0
                 b[n-1] = 1.0L; // m_{n-1} = 0
             }
-            _thomas(tag, a, b, c, d, m);
+            if(!solved){ _thomas(tag, a, b, c, d, m); }
+            // [ORIG]             _thomas(tag, a, b, c, d, m);
         }
 
-        x_ = in_x;
-        y_ = in_y;
+        // 状態更新はここ1箇所である。送出しうる複製を先に済ませてから swap するので、
+        // 例外が飛んだ場合もメンバは呼び出し前のまま (3本の長さが揃ったまま) である。
+        std::vector<long double> xx = in_x;
+        std::vector<long double> yy = in_y;
+        x_.swap(xx);
+        y_.swap(yy);
         m_.swap(m);
+        // [ORIG]         x_ = in_x;
+        // [ORIG]         y_ = in_y;
+        // [ORIG]         m_.swap(m);
+        // [ORIG] x_ = in_x の成功後に y_ = in_y が bad_alloc を送出すると、長さの
+        // [ORIG] 揃わない状態で IsReady() が true を返した。
     }
 
     // [ORIG] 旧 _build は次であった。bool clamped で2条件を切り替え、Thomas法を
