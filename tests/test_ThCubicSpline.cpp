@@ -270,9 +270,9 @@ static void testU5()
 
     ThCubicSpline s;
     const std::vector<LD> x = uniform_grid(0.2L, 3.0L, 9);
-    check(!s.IsReady() && !s.InRange(1.0L), "U5b InRange is false before Build");
+    check(!s.IsReady() && !s.IsInRange(1.0L), "U5b InRange is false before Build");
     s.Build(x, apply(fref, x));
-    check(s.IsReady() && s.InRange(0.2L) && s.InRange(3.0L) && !s.InRange(3.1L),
+    check(s.IsReady() && s.IsInRange(0.2L) && s.IsInRange(3.0L) && !s.IsInRange(3.1L),
           "U5c InRange after Build");
 }
 

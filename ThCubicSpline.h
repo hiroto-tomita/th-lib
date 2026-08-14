@@ -9,7 +9,7 @@
  *  単位系
  * =========================================================
  * 単位に依存しない。x と y の単位は呼び出し側が決める。
- * ThAtomicPotential から使う場合、x = ln r、y = r V(r) を想定する。
+ * ThAtomicPotential から使う場合、x = ln{r}、y = r V(r) を想定する。
  *
  * =========================================================
  *  何を解いているか
@@ -21,18 +21,18 @@
  * 3次多項式は次の形に一意に書ける。h_j = x_{j+1} - x_j として
  *
  *     S = A y_j + B y_{j+1}
- *       + (h_j^2 / 6) [ (A^3 - A) m_j + (B^3 - B) m_{j+1} ]
+ *         + (h_j^2 / 6) [ (A^3 - A) m_j + (B^3 - B) m_{j+1} ]
  *     A = (x_{j+1} - x) / h_j,   B = 1 - A
  *
- * この形は、節点を通ることと、S'' が区間内で1次関数となって両端で m_j、
- * m_{j+1} に一致することを構成上満たす。隣り合う区間は同じ m を共有する
- * ので S'' の連続も自動である。残るのは1階微分の連続だけであり、内点
- * i = 1 ... n-2 で課すと m_i に関する三重対角系になる。
+ * この形は、節点を通ることと、S'' が区間内で1次関数となって両端で m_j、m_{j+1} に
+ * 一致することを構成上満たす。隣り合う区間は同じ m を共有するので
+ * 残るのは1階微分の連続だけであり、内点 i = 1 ... n-2 で課すと
+ * S'' の連続も自動である。 m_i に関する三重対角系になる。
  *
  *     (h_{i-1}/6) m_{i-1} + ((h_{i-1}+h_i)/3) m_i + (h_i/6) m_{i+1}
  *         = (y_{i+1} - y_i)/h_i - (y_i - y_{i-1})/h_{i-1}
  *
- * 未知数を4(n-1)個の多項式係数ではなく n 個の2階微分に取り替えたことで、
+ * 未知数を 4(n-1) 個の多項式係数ではなく n 個の2階微分に取り替えたことで、
  * 解くべき系が O(n) で片付く形に落ちる。
  *
  * =========================================================
@@ -105,6 +105,11 @@
  */
 class ThCubicSpline
 {
+private:
+    std::vector<long double> x_; //!< 節点
+    std::vector<long double> y_; //!< 節点での値
+    std::vector<long double> m_; //!< 節点での2階微分
+
 public:
     ThCubicSpline() {}
 
@@ -153,9 +158,9 @@ public:
     }
 
     //! x が定義域 [x_0, x_{n-1}] にあるか。構築前は false。
-    bool InRange(long double x) const
+    bool IsInRange(long double x) const
     {
-        if(!IsReady()) return false;
+        if(!IsReady()) { return false; }
         return (x >= x_.front() && x <= x_.back());
     }
 
@@ -165,26 +170,32 @@ public:
     //! 節点数。
     std::size_t Size() const { return x_.size(); }
 
-    long double NodeX(std::size_t i) const { return _at(x_, i, "NodeX"); }
-    long double NodeY(std::size_t i) const { return _at(y_, i, "NodeY"); }
-
-    //! m_i = S''(x_i)。
-    long double SecondDeriv(std::size_t i) const { return _at(m_, i, "SecondDeriv"); }
-
-private:
-    std::vector<long double> x_; //!< 節点
-    std::vector<long double> y_; //!< 節点での値
-    std::vector<long double> m_; //!< 節点での2階微分
-
-    static long double _at(const std::vector<long double> &v, std::size_t i, const char *who)
-    {
-        if(i >= v.size()){
+    long double NodeX(std::size_t i) const {
+        if(i >= x_.size()){
             throw std::invalid_argument(
-                std::string("ThCubicSpline::") + who + ": index out of range");
+                std::string("ThCubicSpline::NodeX: index out of range"));
         }
-        return v[i];
+        return x_[i];
     }
 
+    long double NodeY(std::size_t i) const {
+        if(i >= y_.size()){
+            throw std::invalid_argument(
+                std::string("ThCubicSpline::NodeY: index out of range"));
+        }
+        return y_[i];
+    }
+
+    //! m_i = S''(x_i)。
+    long double SecondDeriv(std::size_t i) const {
+        if(i >= m_.size()){
+            throw std::invalid_argument(
+                std::string("ThCubicSpline::SecondDeriv: index out of range"));
+        }
+        return m_[i];
+}
+
+private:    
     //! x_[j] <= x <= x_[j+1] を満たす j を二分探索で返す。0 <= j <= n-2。
     std::size_t _find_interval(long double x) const
     {
