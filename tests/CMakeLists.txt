@@ -24,3 +24,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 add_test(NAME ThPhaseShift COMMAND test_ThPhaseShift)
+
+add_executable(test_ThCubicSpline test_ThCubicSpline.cpp)
+target_include_directories(test_ThCubicSpline PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test_ThCubicSpline PRIVATE -Wall -Wextra)
+endif()
+
+add_test(NAME ThCubicSpline COMMAND test_ThCubicSpline)
