@@ -2,18 +2,21 @@
  * \file test_ThCubicSpline.cpp
  * \brief ThCubicSpline の受け入れ検査。ctest から実行する。
  *
- * 検査関数は9本である。check() の呼び出しはこれより多い。
+ * 検査関数は10本である。check() の呼び出しはこれより多い。
  *
- *   U1 節点の再現
- *   U2 1階微分の連続 (三重対角系の残差)
- *   U3 自然境界条件と1次関数の厳密再現
- *   U4 固定境界条件と3次多項式の厳密再現
- *   U5 例外契約
- *   U6 収束次数
- *   U7 not-a-knot
- *   U8 周期境界条件
- *   U9 区間索引
+ *   U1  節点の再現
+ *   U2  1階微分の連続 (三重対角系の残差)
+ *   U3  自然境界条件と1次関数の厳密再現
+ *   U4  固定境界条件と3次多項式の厳密再現
+ *   U5  例外契約
+ *   U6  収束次数
+ *   U7  not-a-knot
+ *   U8  周期境界条件
+ *   U9  区間索引
+ *   U10 1階微分の評価 (EvalDeriv)
  *
+ * [ORIG]  * 検査関数は9本である。check() の呼び出しはこれより多い。
+ * [ORIG]  *   U1 節点の再現   (以下 U9 まで、字下げのみ変更した)
  * [ORIG]  * 検査関数は8本である。check() の呼び出しはこれより多い。
  * [ORIG]  * 検査は6項目である。
  *
@@ -163,6 +166,29 @@ static LD max_err(const ThCubicSpline &s, LD (*f)(LD),
             const LD t = static_cast<LD>(k) / static_cast<LD>(per_interval);
             const LD x = xa + (xb - xa) * t;
             const LD e = std::fabs(s.Eval(x) - f(x));
+            if(e > worst) worst = e;
+        }
+    }
+    return worst;
+}
+
+/*!
+ * \brief max_err の1階微分版。EvalDeriv と f' の最大絶対誤差を返す。
+ *
+ * 節点だけを見ると S' は超収束して O(h^4) になるので、区間の内点を含めて取る。
+ * 標本の取り方は max_err と同一にしてある。
+ */
+static LD max_deriv_err(const ThCubicSpline &s, LD (*f)(LD),
+                        std::size_t jb, std::size_t je, int per_interval)
+{
+    LD worst = 0.0L;
+    for(std::size_t j = jb; j < je; ++j){
+        const LD xa = s.NodeX(j);
+        const LD xb = s.NodeX(j+1);
+        for(int k = 0; k <= per_interval; ++k){
+            const LD t = static_cast<LD>(k) / static_cast<LD>(per_interval);
+            const LD x = xa + (xb - xa) * t;
+            const LD e = std::fabs(s.EvalDeriv(x) - f(x));
             if(e > worst) worst = e;
         }
     }
@@ -359,6 +385,19 @@ static void body_nan_y()     { ThCubicSpline s; const std::vector<LD> x = unifor
                                y[3] = std::numeric_limits<LD>::quiet_NaN();
                                s.BuildPeriodic(x, y); }
 
+/*
+ * EvalDeriv の例外契約。Eval と同一である。_locate を共有しているので同じ分岐を
+ * 通るが、共有が崩れた場合に片方だけ素通りすることを検出するために別に置く。
+ */
+static void body_d_not_built(){ ThCubicSpline s; s.EvalDeriv(0.5L); }
+static void body_d_below()    { ThCubicSpline s; const std::vector<LD> x = uniform_grid(0.2L, 3.0L, 9);
+                                s.BuildNatural(x, apply(fref, x)); s.EvalDeriv(0.1L); }
+static void body_d_above()    { ThCubicSpline s; const std::vector<LD> x = uniform_grid(0.2L, 3.0L, 9);
+                                s.BuildNatural(x, apply(fref, x)); s.EvalDeriv(3.1L); }
+static void body_d_nan()      { ThCubicSpline s; const std::vector<LD> x = uniform_grid(0.2L, 3.0L, 9);
+                                s.BuildNatural(x, apply(fref, x));
+                                s.EvalDeriv(std::numeric_limits<LD>::quiet_NaN()); }
+
 static void testU5()
 {
     const bool ok = throws_invalid(body_short)
@@ -374,8 +413,13 @@ static void testU5()
                  && throws_invalid(body_inf_y)
                  && throws_invalid(body_nan_y)
                  && throws_invalid(body_inf_x)
-                 && throws_invalid(body_inf_x_back);
-    check(ok, "U5 exception contract (14 violations)");
+                 && throws_invalid(body_inf_x_back)
+                 && throws_invalid(body_d_not_built)
+                 && throws_invalid(body_d_below)
+                 && throws_invalid(body_d_above)
+                 && throws_invalid(body_d_nan);
+    check(ok, "U5 exception contract (18 violations)");
+    // [ORIG]     check(ok, "U5 exception contract (14 violations)");
     // [ORIG]     check(ok, "U5 exception contract (13 violations)");
     // [ORIG]     check(ok, "U5 exception contract (12 violations)");
     // [ORIG]     check(ok, "U5 exception contract (10 violations)");
@@ -867,6 +911,137 @@ static void testU9()
 }
 
 // =====================================================================
+// U10: 1階微分の評価
+// =====================================================================
+/*!
+ * \brief EvalDeriv が S' を返すことを見る。
+ *
+ * 参照は2系統である。節点では検査側が公開された m_i から組み立てた片側極限
+ * (deriv_at_left / deriv_at_right) と全ビット比較する。区間の内点では閉形式の
+ * f' と比較し、3次多項式の厳密再現と収束次数3を見る。
+ *
+ * 節点だけでは検出力が足りない。A = 1、B = 0 では 3A^2-1 = 2、3B^2-1 = -1 と
+ * 係数が定数に潰れるため、A と B の入れ替えや 3A^2 の 3 の取り違えが節点では
+ * 同じ値を返しうる。内点を含む U10b と U10c がその範囲を押さえる。
+ */
+static void testU10()
+{
+    /*
+     * U10a 節点での片側極限。
+     * EvalDeriv(x_i) は _find_interval の規約により区間 i を使う (i <= n-2)。
+     * A = 1、B = 0 なので deriv_at_left(s, i) と同じ式に潰れる。x_{n-1} は区間
+     * n-2 の A = 0、B = 1 であり deriv_at_right(s, n-2) と同じである。
+     * 両者は演算の順序まで同値なので全ビット比較でよい。
+     */
+    {
+        const std::size_t n = 21;
+        long long compared = 0;
+        long long mismatched = 0;
+        for(int g = 0; g < 2; ++g){
+            for(int bc = 0; bc < 4; ++bc){
+                const std::vector<LD> x = (g == 0) ? uniform_grid(0.2L, 3.0L, n)
+                                                   : squeezed_grid(0.2L, 3.0L, n);
+                std::vector<LD> y = apply(fref, x);
+                ThCubicSpline s;
+                if(bc == 0)      s.BuildNatural(x, y);
+                else if(bc == 1) s.BuildClamped(x, y, fpref(x.front()), fpref(x.back()));
+                else if(bc == 2) s.BuildNotAKnot(x, y);
+                else           { y[n-1] = y[0]; s.BuildPeriodic(x, y); }
+
+                for(std::size_t i = 0; i + 1 < n; ++i){
+                    ++compared;
+                    if(!same_bits(s.EvalDeriv(s.NodeX(i)), deriv_at_left(s, i))) ++mismatched;
+                }
+                ++compared;
+                if(!same_bits(s.EvalDeriv(s.NodeX(n-1)), deriv_at_right(s, n-2))) ++mismatched;
+            }
+        }
+        std::printf("      U10 nodes compared %lld, mismatched %lld\n", compared, mismatched);
+        check(mismatched == 0,
+              "U10a EvalDeriv at the nodes matches the one-sided limit bitwise");
+    }
+
+    /*
+     * U10b 3次多項式の導関数の再現。
+     * 固定境界条件に真の f' を与えた場合と not-a-knot は S == f を厳密に満たすので
+     * S' == f' も成り立つ。区間の内点を含めて測る。
+     */
+    {
+        const std::size_t n = 21;
+        LD worst = 0.0L;
+        for(int g = 0; g < 2; ++g){
+            for(int bc = 0; bc < 2; ++bc){
+                const std::vector<LD> x = (g == 0) ? uniform_grid(0.2L, 3.0L, n)
+                                                   : squeezed_grid(0.2L, 3.0L, n);
+                const std::vector<LD> y = apply(fcub, x);
+                ThCubicSpline s;
+                if(bc == 0) s.BuildClamped(x, y, fpcub(x.front()), fpcub(x.back()));
+                else        s.BuildNotAKnot(x, y);
+                LD scale = 0.0L;
+                for(std::size_t i = 0; i < n; ++i){
+                    if(std::fabs(fpcub(x[i])) > scale) scale = std::fabs(fpcub(x[i]));
+                }
+                const LD e = max_deriv_err(s, fpcub, 0, s.Size()-1, 5) / scale;
+                if(e > worst) worst = e;
+            }
+        }
+        std::printf("      U10 max |S'-f'|/max|f'| for cubic f = %.6Lg\n", worst);
+        // 実測 2.06e-18 に対して約5倍に置く。U4 と U7a の 1e-16 は S 自身の再現に
+        // 対するもので、S' は h/6 の係数を通すぶん誤差が一桁大きい。
+        check(worst <= 1.0e-17L, "U10b EvalDeriv reproduces the derivative of a cubic");
+    }
+
+    /*
+     * U10c 収束次数。
+     * 固定境界条件では ||f^(k) - S^(k)||_inf = O(h^(4-k)) であり、k = 1 では3次
+     * すなわち節点数を倍にしたときの比が8に近づく。係数を1つでも取り違えると
+     * 収束そのものが崩れるので、U10a より検出力が高い。
+     */
+    {
+        const std::size_t nn[5] = { 21, 41, 81, 161, 321 };
+        LD ed[5];
+        for(int s5 = 0; s5 < 5; ++s5){
+            const std::vector<LD> x = uniform_grid(0.2L, 3.0L, nn[s5]);
+            const std::vector<LD> y = apply(fref, x);
+            ThCubicSpline s;
+            s.BuildClamped(x, y, fpref(x.front()), fpref(x.back()));
+            ed[s5] = max_deriv_err(s, fpref, 0, s.Size()-1, 8);
+        }
+        bool ok = true;
+        for(int s5 = 0; s5 + 1 < 5; ++s5){
+            const LD r = ed[s5] / ed[s5+1];
+            std::printf("      U10 n=%3d->%3d  clamped S' err %.4Lg ratio %.3Lf\n",
+                        static_cast<int>(nn[s5]), static_cast<int>(nn[s5+1]), ed[s5], r);
+            if(!(r >= 7.0L && r <= 9.0L)) ok = false;
+        }
+        check(ok, "U10c EvalDeriv converges at order 3 with clamped BC");
+    }
+
+    /*
+     * U10d 退化格子。
+     * n = 2 の自然境界条件では m_0 = m_1 = 0 なので S は1次関数であり、S' は区間内
+     * で定数 (y_1-y_0)/h になる。m の項は厳密に0を掛けるので全ビット一致を要求
+     * できる。傾きが0にならない値を選び、符号付き0の混入を避ける。
+     */
+    {
+        std::vector<LD> x(2), y(2);
+        x[0] = 0.3L;  x[1] = 1.7L;
+        y[0] = -0.75L; y[1] = 2.5L;
+        ThCubicSpline s;
+        s.BuildNatural(x, y);
+        const LD slope = (y[1] - y[0]) / (x[1] - x[0]);
+        bool ok = (s.SecondDeriv(0) == 0.0L) && (s.SecondDeriv(1) == 0.0L);
+        for(int k = 0; k <= 8; ++k){
+            const LD t  = static_cast<LD>(k) / 8.0L;
+            const LD xp = x[0] + (x[1] - x[0]) * t;
+            if(!same_bits(s.EvalDeriv(xp), slope)) ok = false;
+        }
+        std::printf("      U10 n = 2 natural slope = %.6Lg\n", slope);
+        check(ok, "U10d EvalDeriv is the exact slope on a 2-node natural spline");
+    }
+}
+
+// =====================================================================
 int main()
 {
     testU1();
@@ -878,6 +1053,7 @@ int main()
     testU7();
     testU8();
     testU9();
+    testU10();
     std::printf("%s  failures = %d\n", g_fail ? "RESULT FAIL" : "RESULT OK", g_fail);
     return g_fail ? 1 : 0;
 }

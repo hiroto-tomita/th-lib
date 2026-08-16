@@ -119,6 +119,27 @@
  * A + B が1から 1 ulp ずれうるためである。
  *
  * =========================================================
+ *  1階微分
+ * =========================================================
+ * 上の S を x で微分する。dA/dx = -1/h_j、dB/dx = +1/h_j なので
+ *
+ *     S' = (y_{j+1} - y_j)/h_j
+ *          + (h_j/6) [ -(3A^2 - 1) m_j + (3B^2 - 1) m_{j+1} ]
+ *
+ * になる。係数の h^2/6 に 1/h が掛かって h/6 へ1次下がる。第1項は区間の
+ * 平均傾きであり、m を0に置けば折れ線の傾きに戻る。
+ *
+ * EvalDeriv が返すのは片側極限である。_find_interval が返すのは x_j <= x を
+ * 満たす最大の j (n-2 で頭打ち) なので、内点 x_i (i <= n-2) では区間 i すなわち
+ * 右側極限、x_{n-1} では区間 n-2 すなわち左側極限になる。S' は節点で連続なので
+ * 両者の差は丸めの水準にとどまるが、評価する式は同じではない。
+ *
+ * S^(k) の収束次数は 4-k である。S が O(h^4)、S' が O(h^3)、S'' が O(h^2) で、
+ * S''' は節点で不連続になる。S' を中心差分で代用すると、打ち切りと丸めの釣り
+ * 合いから相対 eps^(2/3) = 2.3e-13 の床が加わる。加えて定義域の端では中心差分
+ * が取れず、評価が2回になって区間索引も2回走る。閉形式を持つ意味はここにある。
+ *
+ * =========================================================
  *  区間の索引
  * =========================================================
  * x の属する区間 [x_j, x_{j+1}] を探す。既定は二分探索で O(log n) である。
@@ -149,9 +170,17 @@
  * 検査するのは、節点数が下限未満 (自然と固定は2、not-a-knot と周期は4)、
  * in_x と in_y のサイズ不一致、in_x に非有限値があること、in_x が狭義単調増加で
  * ないこと、in_y に非有限値があること、周期境界条件で y_0 != y_{n-1} であること、
- * 構築前の Eval の呼び出し、x が [x_0, x_{n-1}] の外にあること (NaN を含む) である。
- * 加えて、前進消去の分母が0になった場合も送出する。自然・固定・周期では
- * 優対角性により到達しない。
+ * 構築前の Eval と EvalDeriv の呼び出し、x が [x_0, x_{n-1}] の外にあること
+ * (NaN を含む) である。加えて、前進消去の分母が0になった場合も送出する。
+ * 自然・固定・周期では優対角性により到達しない。
+ *
+ * Eval と EvalDeriv は同じ検査を _locate で共有する。定義域の規約を2箇所に
+ * 分けない。メッセージの関数名だけが呼び出し側から渡る。
+ *
+ * [ORIG]  * 構築前の Eval の呼び出し、x が [x_0, x_{n-1}] の外にあること (NaN を含む) である。
+ * [ORIG]  * 加えて、前進消去の分母が0になった場合も送出する。自然・固定・周期では
+ * [ORIG]  * 優対角性により到達しない。
+ * [ORIG] S2c で EvalDeriv を追加し、同じ契約を負わせた。
  *
  * in_x と in_y の有限性は、いずれも全要素を std::isfinite で検査する。in_y 側は
  * 周期性の検査 y_0 == y_{n-1} とは独立であり、NaN が周期性の検査で偶然弾かれること
@@ -203,7 +232,12 @@
  * =========================================================
  *  ここに無いもの
  * =========================================================
- * 1階微分 S'(x) の評価は持たない。S2c で追加する。
+ * 2階微分と3階微分の任意点評価は持たない。節点での2階微分は SecondDeriv が
+ * 返す。S'' は O(h^2)、S''' は節点で不連続なので、これらを要する経路が出た
+ * 場合はスプラインの次数を上げる話になる。
+ *
+ * [ORIG]  * 1階微分 S'(x) の評価は持たない。S2c で追加する。
+ * [ORIG] S2c で EvalDeriv を追加した。
  *
  * [ORIG]  * 等間隔格子に対する O(1) の区間索引と、1階微分 S'(x) の評価は持たない。
  * [ORIG]  * 前者は S2b、後者は S2c で追加する。現状の索引は毎回の二分探索である。
@@ -296,18 +330,41 @@ public:
      */
     long double Eval(long double x) const
     {
-        if(!IsReady()){
-            throw std::invalid_argument("ThCubicSpline::Eval: not built");
-        }
-        if(!(x >= x_.front() && x <= x_.back())){
-            throw std::invalid_argument("ThCubicSpline::Eval: x is out of range");
-        }
-        const std::size_t j = _find_interval(x);
+        const std::size_t j = _locate("Eval", x);
         const long double h = x_[j+1] - x_[j];
         const long double A = (x_[j+1] - x) / h;
         const long double B = 1.0L - A;
         return A*y_[j] + B*y_[j+1]
              + ((A*A*A - A)*m_[j] + (B*B*B - B)*m_[j+1]) * (h*h) / 6.0L;
+    }
+
+    // [ORIG]         if(!IsReady()){
+    // [ORIG]             throw std::invalid_argument("ThCubicSpline::Eval: not built");
+    // [ORIG]         }
+    // [ORIG]         if(!(x >= x_.front() && x <= x_.back())){
+    // [ORIG]             throw std::invalid_argument("ThCubicSpline::Eval: x is out of range");
+    // [ORIG]         }
+    // [ORIG]         const std::size_t j = _find_interval(x);
+    // [ORIG] EvalDeriv が同じガードと索引を要するので _locate へ括り出した。
+    // [ORIG] 生成される例外メッセージと算術の3行は変えていない。
+
+    /*!
+     * \brief S'(x) を返す。定義域外は std::invalid_argument。
+     *
+     * 節点では片側極限を返す。内点 x_i (i <= n-2) は右側極限、x_{n-1} は左側極限
+     * である。式の導出と片側極限の規約はファイル冒頭の 1階微分 の節にある。
+     *
+     * A は Eval と同じく1回の除算で作り B = 1 - A とする。A + B が1からずれると
+     * 節点での係数 (A = 1 で 3A^2-1 = 2、B = 0 で 3B^2-1 = -1) が厳密でなくなる。
+     */
+    long double EvalDeriv(long double x) const
+    {
+        const std::size_t j = _locate("EvalDeriv", x);
+        const long double h = x_[j+1] - x_[j];
+        const long double A = (x_[j+1] - x) / h;
+        const long double B = 1.0L - A;
+        return (y_[j+1] - y_[j]) / h
+             + (h / 6.0L) * (-(3.0L*A*A - 1.0L)*m_[j] + (3.0L*B*B - 1.0L)*m_[j+1]);
     }
 
     //! x が定義域 [x_0, x_{n-1}] にあるか。構築前は false。
@@ -365,6 +422,29 @@ public:
 }
 
 private:    
+    /*!
+     * \brief 構築済みと定義域を検査してから区間の索引を返す。
+     *
+     * Eval と EvalDeriv が共有する。who は例外メッセージに入れる関数名である。
+     * std::string の構築は送出の枝でしか起きないので、通常経路に割り当ては無い。
+     *
+     * 定義域の判定を否定形で書くのは、x が NaN のときに安全側 (送出) へ落とす
+     * ためである。IEEE754 の比較は less / equal / greater / unordered の4値で
+     * あり、NaN は任意の値と unordered になるので、肯定形では素通りする。
+     */
+    std::size_t _locate(const char *who, long double x) const
+    {
+        if(!IsReady()){
+            throw std::invalid_argument(
+                std::string("ThCubicSpline::") + who + ": not built");
+        }
+        if(!(x >= x_.front() && x <= x_.back())){
+            throw std::invalid_argument(
+                std::string("ThCubicSpline::") + who + ": x is out of range");
+        }
+        return _find_interval(x);
+    }
+
     /*!
      * \brief x_[j] <= x <= x_[j+1] を満たす j を返す。0 <= j <= n-2。
      *
