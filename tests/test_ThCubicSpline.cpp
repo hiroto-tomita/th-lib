@@ -30,6 +30,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -38,6 +39,14 @@ typedef long double LD;
 
 //! x87拡張倍精度の計算機イプシロン。2^-63 = 1.084e-19。
 static const LD LDEPS = std::numeric_limits<LD>::epsilon();
+
+/*!
+ * \brief long double 2値のビット比較。先頭10バイトを見る。
+ *
+ * == を使うと NaN 同士が不一致になる。極端な格子では両辺とも NaN になりうるので、
+ * 同一性はビットで見る。x87拡張倍精度は16バイト境界に80ビットで置かれる。
+ */
+static bool same_bits(LD a, LD b) { return std::memcmp(&a, &b, 10) == 0; }
 
 static int g_fail = 0;
 static void check(bool ok, const char *tag)
@@ -318,6 +327,21 @@ static void body_per_short() { ThCubicSpline s; const std::vector<LD> x = unifor
 //! 周期境界条件は y_0 != y_{n-1} を受け付けない。
 static void body_per_open()  { ThCubicSpline s; const std::vector<LD> x = uniform_grid(0.0L, 1.0L, 6);
                                std::vector<LD> y(6, 1.0L); y[5] = 1.5L; s.BuildPeriodic(x, y); }
+//! in_x の先頭の Inf を受け付けない。狭義単調増加は満たしていても弾く。
+static void body_inf_x()      { ThCubicSpline s; std::vector<LD> x(5), y(5, 1.0L);
+                                x[0] = -std::numeric_limits<LD>::infinity();
+                                for(std::size_t i = 1; i < 5; ++i) x[i] = static_cast<LD>(i);
+                                s.BuildNatural(x, y); }
+/*!
+ * \brief in_x の末尾の Inf を受け付けない。
+ *
+ * 末尾に置くのは、後続の要素が無く狭義単調増加の検査に掛からないためである。
+ * これを弾けるのは有限性の検査だけであり、先頭の場合とは別の分岐を通る。
+ */
+static void body_inf_x_back() { ThCubicSpline s; std::vector<LD> x(5), y(5, 1.0L);
+                                for(std::size_t i = 0; i < 4; ++i) x[i] = static_cast<LD>(i);
+                                x[4] = std::numeric_limits<LD>::infinity();
+                                s.BuildNatural(x, y); }
 //! in_y の Inf を受け付けない。自然境界条件でも弾く。
 static void body_inf_y()     { ThCubicSpline s; const std::vector<LD> x = uniform_grid(0.0L, 1.0L, 6);
                                std::vector<LD> y = apply(fref, x);
@@ -348,8 +372,12 @@ static void testU5()
                  && throws_invalid(body_per_short)
                  && throws_invalid(body_per_open)
                  && throws_invalid(body_inf_y)
-                 && throws_invalid(body_nan_y);
-    check(ok, "U5 exception contract (12 violations)");
+                 && throws_invalid(body_nan_y)
+                 && throws_invalid(body_inf_x)
+                 && throws_invalid(body_inf_x_back);
+    check(ok, "U5 exception contract (14 violations)");
+    // [ORIG]     check(ok, "U5 exception contract (13 violations)");
+    // [ORIG]     check(ok, "U5 exception contract (12 violations)");
     // [ORIG]     check(ok, "U5 exception contract (10 violations)");
     // [ORIG]     check(ok, "U5 exception contract (7 violations)");
 
@@ -684,17 +712,19 @@ static LD eval_ref(const ThCubicSpline &s, LD x)
 }
 
 /*!
- * \brief 等間隔からの傾きが判定の境界に接する格子。
+ * \brief 等間隔からの傾きが判定の境界の f 倍にある格子。
  *
- * h_i = hbar + s (i - (n-2)/2)、s = hbar/(n(n-1)) とすると
- * (n-1) max|h_i - hbar| は hbar/2 のすぐ下になり、_is_uniform を通る。
- * 一方で節点位置は等間隔位置から最大 hbar/8 程度ずれるので、候補の索引が1つ
- * ずれる点が現れる。補正の経路を踏ませるための格子である。
+ * h_i = hbar + f s (i - (n-2)/2)、s = hbar/(n(n-1)) とすると
+ * (n-1) max|h_i - hbar| は hbar/2 の f(n-2)/n 倍になる。
+ *
+ * f = 1 なら判定を通る。節点位置は等間隔位置から最大 hbar/8 程度ずれるので、
+ * 候補の索引が1つずれる点が現れ、補正の経路を踏む。
+ * f = 3 なら判定を通らない。判定の許容が緩みすぎていないことを固定する。
  */
-static std::vector<LD> ramp_grid(LD x0, LD x1, std::size_t n)
+static std::vector<LD> ramp_grid(LD x0, LD x1, std::size_t n, LD f)
 {
     const LD hbar = (x1 - x0) / static_cast<LD>(n - 1);
-    const LD s = hbar / (static_cast<LD>(n) * static_cast<LD>(n - 1));
+    const LD s = f * hbar / (static_cast<LD>(n) * static_cast<LD>(n - 1));
     std::vector<LD> x(n);
     x[0] = x0;
     for(std::size_t i = 0; i + 1 < n; ++i){
@@ -703,19 +733,57 @@ static std::vector<LD> ramp_grid(LD x0, LD x1, std::size_t n)
     }
     return x;
 }
+// [ORIG] static std::vector<LD> ramp_grid(LD x0, LD x1, std::size_t n)  (f を持たない形)
+// [ORIG] const LD s = hbar / (static_cast<LD>(n) * static_cast<LD>(n - 1));
 
-//! kind = 0 等間隔、1 非等間隔 ($t^2$)、2 傾きが判定の境界に接する格子。
+/*!
+ * \brief 差が long double の表現範囲を超える格子。要素はすべて有限である。
+ *
+ * hbar = (x_{n-1} - x_0)/(n-1) が inf になり、S2b では等間隔と誤判定されて
+ * 候補が NaN になった。
+ */
+static std::vector<LD> huge_grid(std::size_t n)
+{
+    std::vector<LD> x(n);
+    const LD half = 1.0e4932L; // 有限最大 1.1897e4932 の内側
+    for(std::size_t i = 0; i < n; ++i){
+        // s in [-1, 1]。half を掛けるだけなので要素は有限のままである。
+        const LD s = 2.0L * static_cast<LD>(i) / static_cast<LD>(n - 1) - 1.0L;
+        x[i] = half * s;
+    }
+    return x;
+}
+
+/*!
+ * \brief 間隔が非正規化数の格子。要素も差もすべて有限である。
+ *
+ * hbar は有限だが 1/hbar が inf になり、S2b では等間隔と判定されて
+ * IsUniformGrid が true、UniformStep が0という矛盾した状態になった。
+ */
+static std::vector<LD> denorm_grid(std::size_t n)
+{
+    const LD unit = std::numeric_limits<LD>::denorm_min();
+    std::vector<LD> x(n);
+    for(std::size_t i = 0; i < n; ++i) x[i] = static_cast<LD>(i) * unit;
+    return x;
+}
+
+//! kind = 0 等間隔、1 非等間隔 ($t^2$)、2 傾きが判定の境界の内側にある格子、
+//! 3 差が表現範囲を超える格子、4 間隔が非正規化数の格子、5 境界の3倍にある格子。
 static std::vector<LD> make_grid(int kind, LD x0, LD x1, std::size_t n)
 {
     if(kind == 0) return uniform_grid(x0, x1, n);
     if(kind == 1) return squeezed_grid(x0, x1, n);
-    return ramp_grid(x0, x1, n);
+    if(kind == 3) return huge_grid(n);
+    if(kind == 4) return denorm_grid(n);
+    if(kind == 5) return ramp_grid(x0, x1, n, 3.0L);
+    return ramp_grid(x0, x1, n, 1.0L);
 }
 
 static void testU9()
 {
     struct Case { const char *name; int kind; std::size_t n; bool want_uniform; };
-    const Case cs[7] = {
+    const Case cs[13] = {
         { "uniform n=5",    0,   5, true  },
         { "uniform n=33",   0,  33, true  },
         { "uniform n=257",  0, 257, true  },
@@ -723,16 +791,33 @@ static void testU9()
         { "squeezed n=257", 1, 257, false },
         { "ramp n=33",      2,  33, true  },
         { "ramp n=257",     2, 257, true  },
+        // hbar と 1/hbar のオーバーフロー。要素はすべて有限なので _build を通る。
+        { "huge range n=5", 3,   5, false },
+        { "huge range n=9", 3,   9, false },
+        { "denormal n=5",   4,   5, false },
+        { "denormal n=9",   4,   9, false },
+        // 判定の許容の外側。緩みすぎていないことを固定する。
+        { "ramp x3 n=33",   5,  33, false },
+        { "ramp x3 n=257",  5, 257, false },
     };
+    // [ORIG]     const Case cs[7] = { (上7件のみ) };
     bool ok_flag = true;
     bool ok_same = true;
     long long compared = 0;
     long long mismatched = 0;
-    for(int q = 0; q < 7; ++q){
+    for(int q = 0; q < 13; ++q){
         const std::size_t n = cs[q].n;
         const std::vector<LD> x = make_grid(cs[q].kind, 0.2L, 3.0L, n);
+        // 極端な格子では fref(x) が表現範囲を外れるので、節点値は添字から作る。
+        // 索引の検査に被補間関数の形は効かない。
+        std::vector<LD> y(n);
+        if(cs[q].kind >= 3){
+            for(std::size_t i = 0; i < n; ++i) y[i] = 1.0L + 0.25L*static_cast<LD>(i);
+        }else{
+            y = apply(fref, x);
+        }
         ThCubicSpline s;
-        s.BuildNatural(x, apply(fref, x));
+        s.BuildNatural(x, y);
         if(s.IsUniformGrid() != cs[q].want_uniform){
             std::printf("      U9 %s : IsUniformGrid = %d, expected %d\n",
                         cs[q].name, static_cast<int>(s.IsUniformGrid()),
@@ -768,10 +853,11 @@ static void testU9()
                 const LD xp = probe[p];
                 if(!(xp >= s.NodeX(0) && xp <= s.NodeX(n-1))) continue;
                 ++compared;
-                if(s.Eval(xp) != eval_ref(s, xp)){
+                if(!same_bits(s.Eval(xp), eval_ref(s, xp))){
                     ++mismatched;
                     ok_same = false;
                 }
+                // [ORIG]                 if(s.Eval(xp) != eval_ref(s, xp)){
             }
         }
     }

@@ -128,7 +128,11 @@
  * 等間隔かどうかの判定は Build* の中で1回だけ行い、結果を保持する。判定は
  * hbar = (x_{n-1} - x_0)/(n-1) として (n-1) max_i |h_i - hbar| <= hbar/2 とする。
  * 左辺は節点位置 x_i が等間隔位置 x_0 + i hbar からずれうる量の上界であり、
- * この条件下で候補の誤差は高々1区間に収まる。
+ * この条件下で候補の誤差は高々1区間に収まる。走査は in_x の検証ループが兼ねる。
+ *
+ * hbar または 1/hbar が非有限になる数表は等間隔とみなさず、二分探索へ落とす。
+ * in_x の要素がすべて有限でも、差と逆数はオーバーフローしうるためである。
+ * 詳細は _uniform_step のdocにある。
  *
  * 補正はwhileループなので、判定が甘くても返る区間は二分探索と同じである。
  * 判定は補正の歩数を縛るためだけにあり、正しさは判定に依存しない。
@@ -143,15 +147,30 @@
  * =========================================================
  * 定義域外と契約違反は std::invalid_argument を送出する。無言で外挿しない。
  * 検査するのは、節点数が下限未満 (自然と固定は2、not-a-knot と周期は4)、
- * in_x と in_y のサイズ不一致、in_x が狭義単調増加でないこと、in_y に非有限値が
- * あること、周期境界条件で y_0 != y_{n-1} であること、構築前の Eval の呼び出し、
- * x が [x_0, x_{n-1}] の外にあること (NaN を含む) である。
+ * in_x と in_y のサイズ不一致、in_x に非有限値があること、in_x が狭義単調増加で
+ * ないこと、in_y に非有限値があること、周期境界条件で y_0 != y_{n-1} であること、
+ * 構築前の Eval の呼び出し、x が [x_0, x_{n-1}] の外にあること (NaN を含む) である。
  * 加えて、前進消去の分母が0になった場合も送出する。自然・固定・周期では
  * 優対角性により到達しない。
  *
- * in_y の有限性は全要素を std::isfinite で検査する。周期性の検査 y_0 == y_{n-1}
- * とは独立した検査であり、NaN が周期性の検査で偶然弾かれること (NaN 同士の比較が
- * 偽になること) に依存しない。in_x の NaN は狭義単調増加の検査が弾く。
+ * in_x と in_y の有限性は、いずれも全要素を std::isfinite で検査する。in_y 側は
+ * 周期性の検査 y_0 == y_{n-1} とは独立であり、NaN が周期性の検査で偶然弾かれること
+ * (NaN 同士の比較が偽になること) に依存しない。
+ *
+ * 要素の有限性を検査しても、そこから作られる量の有限性は保証されない。等間隔判定
+ * が使う hbar と 1/hbar はいずれもオーバーフローしうるので、_uniform_step が別に
+ * 確かめる。契約違反ではないので送出はせず、二分探索へ落とす。
+ *
+ * [ORIG]  * 検査するのは、節点数が下限未満 (自然と固定は2、not-a-knot と周期は4)、
+ * [ORIG]  * in_x と in_y のサイズ不一致、in_x が狭義単調増加でないこと、in_y に非有限値が
+ * [ORIG]  * あること、周期境界条件で y_0 != y_{n-1} であること、構築前の Eval の呼び出し、
+ * [ORIG]  * x が [x_0, x_{n-1}] の外にあること (NaN を含む) である。
+ * [ORIG]  *
+ * [ORIG]  * in_y の有限性は全要素を std::isfinite で検査する。周期性の検査 y_0 == y_{n-1}
+ * [ORIG]  * とは独立した検査であり、NaN が周期性の検査で偶然弾かれること (NaN 同士の比較が
+ * [ORIG]  * 偽になること) に依存しない。in_x の NaN は狭義単調増加の検査が弾く。
+ * [ORIG] S2b-2 で in_x の有限性を明示的に検査する形へ改めた。NaN を含む in_x は
+ * [ORIG] 従来 in_x is not strictly increasing を送出していたが、メッセージが変わる。
  *
  * [ORIG]  * 検査するのは、節点数が下限未満 (自然と固定は2、not-a-knot と周期は4)、
  * [ORIG]  * in_x と in_y のサイズ不一致、in_x が狭義単調増加でないこと、周期境界条件で
@@ -361,12 +380,20 @@ private:
         const std::size_t jmax = x_.size() - 2;
         if(uniform_){
             const long double t = (x - x_[0]) * inv_h_;
-            std::size_t k = (t <= 0.0L) ? 0
-                          : ((t >= static_cast<long double>(jmax)) ? jmax
-                                                                  : static_cast<std::size_t>(t));
+            // 否定形で書く。IEEE754 の比較は less / equal / greater / unordered の4値で
+            // あり、NaN はすべてと unordered になるので、肯定形の t <= 0 と t >= jmax は
+            // ともに偽になって static_cast へ落ちる。NaN の整数変換は未定義動作である。
+            // 否定形なら unordered は最初の枝へ入る。
+            std::size_t k;
+            if(!(t > 0.0L))                                k = 0;
+            else if(!(t < static_cast<long double>(jmax))) k = jmax;
+            else                                           k = static_cast<std::size_t>(t);
             while(k > 0    && x <  x_[k])   --k;
             while(k < jmax && x >= x_[k+1]) ++k;
             return k;
+            // [ORIG]             std::size_t k = (t <= 0.0L) ? 0
+            // [ORIG]                           : ((t >= static_cast<long double>(jmax)) ? jmax
+            // [ORIG]                                                                   : static_cast<std::size_t>(t));
         }
         std::size_t lo = 0;
         std::size_t hi = x_.size() - 1;
@@ -381,35 +408,65 @@ private:
     /*!
      * \brief 節点を等間隔とみなしてよいかを判定し、1/hbar を返す。
      *
-     * hbar = (x_{n-1} - x_0)/(n-1) として、判定は
+     * hbar = (x_{n-1} - x_0)/(n-1)、worst = max_i |h_i - hbar| を受ける。走査は
+     * _build の検証ループが行う。ここは判定だけを持つ。
      *
-     *     (n-1) max_i |h_i - hbar| <= hbar/2
+     * 判定は
+     *
+     *     (n-1) worst <= hbar/2
      *
      * である。左辺は節点位置 x_i が等間隔位置 x_0 + i hbar からずれうる量の上界
      * なので、この条件下で候補 k = floor((x - x_0)/hbar) の誤差は高々1区間に
-     * 収まる。等間隔を意図して作られた格子は h_i のばらつきが丸めの水準
-     * (相対 10^-16 台) にとどまるため、n が 10^15 程度まで通る。
+     * 収まる。実装は worst を tol = hbar/(2(n-1)) と比べる。同値である。
      *
-     * 実装は各 h_i を tol = hbar/(2(n-1)) と直接比べる。上式と同値であり、max を
-     * 持たずに済み、外れた時点で抜けられる。この走査は Build* あたり O(n) の
-     * 追加であり、その分だけ構築が重くなる。評価を繰り返す用途では償却される。
+     * x_i = x_0 + (x_1 - x_0) i/(n-1) の形で作った格子は、丸めにより
+     * |h_i - hbar| が n eps hbar 程度になる。eps = 2^-63 = 1.08e-19 なので、
+     * 判定式が破れるのは n が (2 eps)^{-1/2} すなわち 2e9 程度に達したときである。
+     *
+     * hbar と 1/hbar の有限性を要求する。要素がすべて有限でも、差は表現範囲を
+     * 超えうるし (x_0 = -1e4932、x_{n-1} = 1e4932 で hbar = inf)、有限な hbar の
+     * 逆数も表現範囲を超えうる (間隔が非正規化数のとき 1/hbar = inf)。有限性は
+     * 算術で保存されないので、オーバーフローしうる演算の結果を使う地点で確かめる。
+     * 非有限なら false を返し、二分探索へ落ちる。二分探索は hbar にも 1/hbar にも
+     * 依存しない。
+     *
+     * 比較はすべて否定形で書く。NaN が混じった場合に安全側 (等間隔とみなさない)
+     * へ落とすためである。
      */
-    static bool _is_uniform(const std::vector<long double> &in_x, long double &out_inv_h)
+    static bool _uniform_step(
+        long double hbar, long double worst, std::size_t n, long double &out_inv_h)
     {
-        const std::size_t n = in_x.size();
-        const long double hbar = (in_x[n-1] - in_x[0]) / static_cast<long double>(n - 1);
-        if(!(hbar > 0.0L)){ return false; }
-        // 判定を1本あたりの許容 tol に移す。(n-1) max|h_i - hbar| <= hbar/2 と同値で
-        // ある。max を持たずに1本でも外れた時点で抜けるので、非等間隔の格子は先頭
-        // 数本で判定が終わる。
+        out_inv_h = 0.0L;
+        if(!(hbar > 0.0L))       { return false; }
+        if(!std::isfinite(hbar)) { return false; }
         const long double tol = 0.5L * hbar / static_cast<long double>(n - 1);
-        for(std::size_t i = 0; i + 1 < n; ++i){
-            const long double dev = (in_x[i+1] - in_x[i]) - hbar;
-            if(dev > tol || dev < -tol){ return false; }
-        }
-        out_inv_h = 1.0L / hbar;
+        if(!(worst <= tol))      { return false; }
+        const long double inv = 1.0L / hbar;
+        if(!std::isfinite(inv))  { return false; }
+        out_inv_h = inv;
         return true;
     }
+
+    // [ORIG] S2b の _is_uniform は判定と走査の双方を持っていた。走査を _build の
+    // [ORIG] 検証ループへ移し、判定だけを _uniform_step に残した。hbar と 1/hbar の
+    // [ORIG] 有限性を要求しなかったため、非有限の hbar で全区間が許容内と判定され、
+    // [ORIG] 候補が NaN になって未定義動作に至っていた。
+    // [ORIG]     static bool _is_uniform(const std::vector<long double> &in_x, long double &out_inv_h)
+    // [ORIG]     {
+    // [ORIG]         const std::size_t n = in_x.size();
+    // [ORIG]         const long double hbar = (in_x[n-1] - in_x[0]) / static_cast<long double>(n - 1);
+    // [ORIG]         if(!(hbar > 0.0L)){ return false; }
+    // [ORIG]         const long double tol = 0.5L * hbar / static_cast<long double>(n - 1);
+    // [ORIG]         for(std::size_t i = 0; i + 1 < n; ++i){
+    // [ORIG]             const long double dev = (in_x[i+1] - in_x[i]) - hbar;
+    // [ORIG]             if(dev > tol || dev < -tol){ return false; }
+    // [ORIG]         }
+    // [ORIG]         out_inv_h = 1.0L / hbar;
+    // [ORIG]         return true;
+    // [ORIG]     }
+    // [ORIG] 旧docの「h_i のばらつきが丸めの水準 (相対 10^-16 台) にとどまるため、
+    // [ORIG] n が 10^15 程度まで通る」は、long double の eps と格子の作り方の
+    // [ORIG] いずれとも合っていなかった。上のdocで置き換えた。
 
     /*!
      * \brief Thomas法の前進消去。三重対角行列を分解する。右辺に依存しない。
@@ -645,11 +702,37 @@ private:
         if(in_y.size() != n){
             throw std::invalid_argument(tag + "in_x and in_y have different sizes");
         }
+        /*
+         * in_x の検証と等間隔の判定を1回の走査で行う。hbar は端の2点と n だけで
+         * 決まるのでループの前に作れる。in_x が非有限の要素を含む場合 hbar も
+         * 非有限になりうるが、IEEE算術は既定で捕捉可能な例外を上げないため計算して
+         * 構わない。非有限の hbar は _uniform_step が弾く。
+         *
+         * 走査を1回にしたので、_is_uniform が持っていた早期脱出は無い。単調増加の
+         * 検査を最後まで回す必要があるためである。
+         */
+        const long double hbar = (in_x[n-1] - in_x[0]) / static_cast<long double>(n - 1);
+        long double worst = 0.0L;
+        if(!std::isfinite(in_x[0])){
+            throw std::invalid_argument(tag + "in_x has a non-finite value");
+        }
         for(std::size_t i = 1; i < n; ++i){
+            if(!std::isfinite(in_x[i])){
+                throw std::invalid_argument(tag + "in_x has a non-finite value");
+            }
             if(!(in_x[i] > in_x[i-1])){
                 throw std::invalid_argument(tag + "in_x is not strictly increasing");
             }
+            const long double dev = std::fabs((in_x[i] - in_x[i-1]) - hbar);
+            if(dev > worst) worst = dev;
         }
+        // [ORIG]         for(std::size_t i = 1; i < n; ++i){
+        // [ORIG]             if(!(in_x[i] > in_x[i-1])){
+        // [ORIG]                 throw std::invalid_argument(tag + "in_x is not strictly increasing");
+        // [ORIG]             }
+        // [ORIG]         }
+        // [ORIG] in_x の有限性は検査していなかった。また等間隔の判定は _is_uniform が
+        // [ORIG] 別に in_x を走査していた。両者をこの1回の走査へ統合した。
         // 有限性の検査。周期性の検査とは独立に行う。両者を分けないと、周期境界条件
         // でのみ端の NaN が y_0 == y_{n-1} の否定で弾かれ、他の端点条件では素通りする。
         for(std::size_t i = 0; i < n; ++i){
@@ -738,9 +821,10 @@ private:
         }
 
         // 等間隔かどうかの判定はここで1回だけ行い、結果を保持する。評価のたびに
-        // 走査しない。_is_uniform は読むだけで送出しない。
+        // 走査しない。走査は上の検証ループで済んでおり、ここは判定だけである。
         long double inv_h = 0.0L;
-        const bool uni = _is_uniform(in_x, inv_h);
+        const bool uni = _uniform_step(hbar, worst, n, inv_h);
+        // [ORIG]         const bool uni = _is_uniform(in_x, inv_h);
 
         // 状態更新はここ1箇所である。送出しうる複製を先に済ませてから swap するので、
         // 例外が飛んだ場合もメンバは呼び出し前のまま (3本の長さが揃ったまま) である。
