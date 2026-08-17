@@ -32,3 +32,24 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 add_test(NAME ThCubicSpline COMMAND test_ThCubicSpline)
+
+# ThMapAPotential は th_lib で唯一 tm_lib に依存するヘッダである。XML の木の構築と
+# 走査に TmBarnXml / TmBarnFile を使う。tm_lib の結線は本ターゲットにのみ与え、
+# 上の2つには波及させない。
+# tm_lib は SYSTEM で与える。-isystem 扱いになり、tm_lib 由来の警告が -Wall -Wextra
+# に乗らない。ThMapAPotential.h 自身は通常の include なので警告は見える。
+set(TM_LIB_DIR "C:/rep/3d-air-image-68/tm_lib" CACHE PATH "3d-air-image tm_lib source directory")
+
+add_executable(test_ThMapAPotential
+    test_ThMapAPotential.cpp
+    ${TM_LIB_DIR}/tm_lib_std.cpp)
+target_include_directories(test_ThMapAPotential PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_include_directories(test_ThMapAPotential SYSTEM PRIVATE ${TM_LIB_DIR})
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    # -Wall -Wextra は自前のソースにのみ適用する。tm_lib_std.cpp には適用しない。
+    set_source_files_properties(test_ThMapAPotential.cpp
+        TARGET_DIRECTORY test_ThMapAPotential
+        PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
+endif()
+
+add_test(NAME ThMapAPotential COMMAND test_ThMapAPotential)
