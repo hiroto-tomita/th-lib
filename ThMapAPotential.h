@@ -125,11 +125,25 @@
  * 現状では未到達の防御である。書き出し側 (_ToText と _ValidateForWrite) の同じ検査は
  * 呼び出し側が値を直接入れられるので到達し、検査で押さえてある。
  *
- * 書き出しの契約違反は、tm_lib のオブジェクトを作る前に送出する。TmBarnFile の
- * デストラクタは書き込みモードで SaveXml() を呼び、SaveXml は Child.front() を
- * 空検査なしで参照する。書き込みモードの TmBarnFile が生きている間にルートラックを
- * 作る前の例外が飛ぶと、空の list に front() が掛かる。_ValidateForWrite を
- * SaveToFile と ToXmlString の先頭へ置くのはこのためである。
+ * 書き出しの契約違反は、ルートラックを作った後に送出する。TmBarnFile のデストラクタ
+ * は書き込みモードで SaveXml() を呼び、SaveXml は BarnXmlRack->Child.front() を
+ * 空検査なしで参照する。書き込みモードの TmBarnFile が生きている間に、ルートラックを
+ * 作る前の例外が飛ぶと空の list に front() が掛かって未定義動作になる。
+ * BarnBox は OpenRack(root_tag) を通してから _ValidateForWrite を呼ぶので、送出しうる
+ * 契約違反はすべてこの窓の外にある。デストラクタは切り詰めた XML
+ * (<tmsp_potential_file></tmsp_potential_file>) を書くが、落ちない。
+ *
+ * SaveToFile と ToXmlString は加えて tm_lib のオブジェクトを作る前にも検査する。
+ * これは別の保証であり、不正な数表に対してファイルを作らないためである。
+ *
+ * 閉じられない窓が1つ残る。OpenRack 自身の new が std::bad_alloc を送出する場合で
+ * ある。tm_lib を変更しない範囲では回避できない。
+ *
+ * [ORIG] 書き出しの契約違反は、tm_lib のオブジェクトを作る前に送出する。TmBarnFile の
+ * [ORIG] デストラクタは書き込みモードで SaveXml() を呼び、SaveXml は Child.front() を
+ * [ORIG] 空検査なしで参照する。書き込みモードの TmBarnFile が生きている間にルートラックを
+ * [ORIG] 作る前の例外が飛ぶと、空の list に front() が掛かる。_ValidateForWrite を
+ * [ORIG] SaveToFile と ToXmlString の先頭へ置くのはこのためである。
  *
  * 読み込みが例外を送出した場合、インスタンスは呼び出し前の状態のまま である。
  * 一時オブジェクトへ読んでから差し替えるためである。
@@ -217,17 +231,24 @@ public:
      *
      * 読み書きの双方を1つの関数に持たせるため const にできない。したがって
      * SaveToFile と ToXmlString も非 const である。th_lib の他のヘッダとは異なる。
+     *
+     * bf が書き込みモードの TmBarnFile である場合、この関数が送出しても呼び出し側は
+     * 落ちない。契約検査を OpenRack(root_tag) の後に置き、~TmBarnFile が空の
+     * Child に front() を掛ける窓を通らないようにしてある (冒頭「例外の規約」)。
+     * このとき bf のデストラクタは <tmsp_potential_file></tmsp_potential_file> だけ
+     * を書く。
      */
     void BarnBox(TmBarnXml &bf, const std::string &root_tag)
     {
         const std::string tag = "ThAPotential::BarnBox: ";
         const bool writing = (bf.GetMode() == "w");
 
-        if(writing){
-            // 呼び出し元が既に検査している。ここは BarnBox を直接呼ぶ経路のための
-            // 防御であり、SaveToFile / ToXmlString からは到達しない。
-            _ValidateForWrite(tag);
-        }else{
+        // [ORIG] if(writing){
+        // [ORIG]     // 呼び出し元が既に検査している。ここは BarnBox を直接呼ぶ経路のための
+        // [ORIG]     // 防御であり、SaveToFile / ToXmlString からは到達しない。
+        // [ORIG]     _ValidateForWrite(tag);
+        // [ORIG] }else{
+        if(!writing){
             r_m_.clear();
             ln_r_.clear();
             V_eV_.clear();
@@ -238,6 +259,14 @@ public:
 
         if(!bf.OpenRack(root_tag)){
             throw std::invalid_argument(tag + "root element <" + root_tag + "> not found");
+        }
+        // 書き込みモードの契約検査はここに置く。OpenRack より前へ戻すと、呼び出し側が
+        // 書き込みモードの TmBarnFile を持っている場合に ~TmBarnFile -> SaveXml が
+        // 空の Child へ front() を掛ける。書き込みモードの OpenRack は常に真を返し
+        // Current->AddChild() でルートラックを1つ積むので、この位置なら窓の外である。
+        // 呼び出し元 SaveToFile / ToXmlString からは2度目の検査になる。
+        if(writing){
+            _ValidateForWrite(tag);
         }
         // 文字列タグは BoxString を使い、実体参照の扱いを tm_lib に任せる。
         // 読み込みで見つからなければ空文字列になる。TMSP62 の書き手の一方は

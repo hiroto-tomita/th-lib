@@ -2,7 +2,7 @@
  * \file test_ThMapAPotential.cpp
  * \brief ThMapAPotential の受け入れ検査。ctest から実行する。
  *
- * 検査関数は7本である。check() の呼び出しはこれより多い。
+ * 検査関数は8本である。check() の呼び出しはこれより多い。
  *
  *   V1 往復 (SaveToFile -> LoadFromFile) の全ビット一致
  *   V2 TMSP62 が出す2種の字面の読み取り
@@ -11,10 +11,19 @@
  *   V5 単位換算
  *   V6 格子の診断
  *   V7 ThMapAPotential
+ *   V8 アクセサの契約
  *
  * tm_lib のヘッダを直接 include しない。ThMapAPotential.h 経由でのみ触る。
- * tm_lib の例外型 TmError も名前を出さない。公開 API から出ないことを、
+ * ただし TmBarnFile と TmBarnXml は BarnBox の公開シグネチャに現れる型なので、
+ * V3e はこれらを名指しする。BarnBox を書き込みモードの TmBarnFile と直接使う経路
+ * は、その形でしか検査できないためである。
+ * tm_lib の例外型 TmError は名前を出さない。公開 API から出ないことを、
  * catch(const std::exception&) で受かることをもって確認する。
+ *
+ * [ORIG] 検査関数は7本である。check() の呼び出しはこれより多い。
+ * [ORIG] tm_lib のヘッダを直接 include しない。ThMapAPotential.h 経由でのみ触る。
+ * [ORIG] tm_lib の例外型 TmError も名前を出さない。公開 API から出ないことを、
+ * [ORIG] catch(const std::exception&) で受かることをもって確認する。
  *
  * 終了コードは失敗0で0、それ以外で1である。
  */
@@ -312,6 +321,7 @@ static void body_size_gap()  { ThAPotential ap = make_table(5);
                                ap.ToXmlString(); }
 static void body_find_miss() { ThMapAPotential m; m.Find("no_such_atom"); }
 static void body_edge_empty(){ ThAPotential ap; ap.GetEdgeR_m(); }
+static void body_edge_lnr_empty(){ ThAPotential ap; ap.GetEdgeLnR_m(); }
 static void body_units_empty(){ ThAPotential ap;
                                 std::vector<LD> a, b;
                                 ap.ToAtomicUnits(a, b); }
@@ -342,9 +352,11 @@ static void testV3()
                  && throws_expected(body_size_gap,    kInvalid)
                  && throws_expected(body_find_miss,   kInvalid)
                  && throws_expected(body_edge_empty,  kInvalid)
+                 && throws_expected(body_edge_lnr_empty, kInvalid)
                  && throws_expected(body_units_empty, kInvalid)
                  && throws_expected(body_write_nonfinite, kInvalid);
-    check(ok, "V3a exception contract (15 violations)");
+    check(ok, "V3a exception contract (16 violations)");
+    // [ORIG] check(ok, "V3a exception contract (15 violations)");
 
     // どの検査が発火したかをメッセージで固定する。型だけでは区別できない。
     check(throws_with(body_no_v,     "lacks r, ln_r or V")
@@ -354,7 +366,9 @@ static void testV3()
        && throws_with(body_no_root,  "root element")
        && throws_with(body_no_data,  "<data> not found")
        && throws_with(body_empty_data, "no <i> element")
-       && throws_with(body_write_nonfinite, "non-finite"),
+       && throws_with(body_write_nonfinite, "non-finite")
+       && throws_with(body_edge_empty,     "GetEdgeR_m")
+       && throws_with(body_edge_lnr_empty, "GetEdgeLnR_m"),
           "V3c the message identifies which check fired");
 
     // 送出後にインスタンスが変わっていないこと。
@@ -406,6 +420,76 @@ static void testV3()
             }
         }
         check(ok, "V3d SaveToFile rejects an invalid table before creating the file");
+    }
+
+    /*
+     * 書き込みモードの TmBarnFile が生きている状態で BarnBox を直接呼ぶ。
+     *
+     * BarnBox は公開関数であり、TMSP62 の TmAPotential::BarnBox と同じ形をしている。
+     * 呼び出し側が自分で TmBarnFile を開いて渡す使い方ができる。このとき契約違反で
+     * 送出すると、巻き戻しで ~TmBarnFile が走り SaveXml() が BarnXmlRack->Child
+     * .front() を空検査なしで参照する。ルートラックを作る前に送出していると空の
+     * list に front() が掛かる。
+     *
+     * BarnBox は OpenRack(root_tag) を通してから契約検査を行うので、送出しても
+     * デストラクタは切り詰めた XML を書いて正常に終わる。残るファイルの内容が
+     * <tmsp_potential_file></tmsp_potential_file> であることが、ルートラックが送出
+     * 前に作られていた証拠になる。検査の順序が安全性そのものなので字面で固定する。
+     */
+    {
+        const char *names[2] = { "barnbox_empty", "barnbox_gap" };
+        const std::string stub = "<tmsp_potential_file></tmsp_potential_file>\n";
+        bool ok = true;
+        for(int q = 0; q < 2; ++q){
+            const std::string path = tmp_path(names[q]);
+            std::remove(path.c_str());
+            bool threw = false;
+            {
+                TmBarnFile bf(path, "w");
+                ThAPotential ap;
+                if(q == 1){
+                    ap = make_table(5);
+                    ap.V_eV_.pop_back();   // 長さ不一致
+                }
+                try{ ap.BarnBox(bf, ThAPotential::kRootTag); }
+                catch(const std::invalid_argument &){ threw = true; }
+                catch(...){ }
+            }   // ここで ~TmBarnFile が走る。旧実装はここへ到達せず SIGSEGV
+            std::string got;
+            if(std::FILE *fp = std::fopen(path.c_str(), "r")){
+                char buf[256];
+                std::size_t n = std::fread(buf, 1, sizeof(buf) - 1, fp);
+                buf[n] = '\0';
+                got = buf;
+                std::fclose(fp);
+            }
+            if(!threw || got != stub){
+                std::printf("      V3 %s: threw=%d file=[%s]\n",
+                            names[q], (int)threw, got.c_str());
+                ok = false;
+            }
+        }
+        check(ok, "V3e a direct BarnBox on a write-mode TmBarnFile survives a violation");
+    }
+
+    // 正常な数表なら直接 BarnBox で書いても TMSP62 形式のファイルになる。
+    {
+        const std::string path = tmp_path("barnbox_ok");
+        ThAPotential src = make_table(9);
+        {
+            TmBarnFile bf(path, "w");
+            src.BarnBox(bf, ThAPotential::kRootTag);
+        }
+        ThAPotential dst;
+        dst.LoadFromFile(path);
+        bool ok = (dst.Size() == src.Size());
+        for(std::size_t i = 0; ok && i < src.Size(); ++i){
+            ok = same_bits(dst.r_m_[i],  src.r_m_[i])
+              && same_bits(dst.ln_r_[i], src.ln_r_[i])
+              && same_bits(dst.V_eV_[i], src.V_eV_[i]);
+        }
+        check(ok && dst.material_ == src.material_,
+              "V3f a direct BarnBox writes a file that reads back bit exact");
     }
 }
 
@@ -634,6 +718,72 @@ static void testV7()
 
     m.Clear();
     check(m.empty(), "V7c Clear empties the map");
+
+    /*
+     * Add は既存のキーを上書きしない。std::map::insert の意味論である。
+     * operator[] による代入に替えると後から入れた方が残るので、点数と comment_ の
+     * 両方が異なる2件を同じ atom_name_ で入れて、先に入れた方が残ることを見る。
+     */
+    {
+        ThAPotential a = make_table(5);
+        a.atom_name_ = "Cu1";
+        a.comment_   = "first";
+        ThAPotential b = make_table(9);
+        b.atom_name_ = "Cu1";
+        b.comment_   = "second";
+        ThMapAPotential m3;
+        m3.Add(a);
+        m3.Add(b);
+        std::printf("      V7 after two Add: size=%d n=%d comment=[%s]\n",
+                    (int)m3.size(), (int)m3.Find("Cu1").Size(),
+                    m3.Find("Cu1").comment_.c_str());
+        check(m3.size() == 1
+           && m3.Find("Cu1").Size() == 5
+           && m3.Find("Cu1").comment_ == "first",
+              "V7d Add keeps the entry that was registered first");
+    }
+}
+
+// =====================================================================
+// V8: アクセサの契約
+// =====================================================================
+/*!
+ * \brief 端点を返すアクセサと IsReady を固定する。
+ *
+ * GetEdgeLnR_m はマフィンティン境界の ln r を返し、S3 の接続点として消費される。
+ * 両端の取り違えは数値を静かにずらすので、末尾と一致することと先頭と一致しないことを
+ * 同時に見る。ln r は単調増加なのでこの2条件で back() と front() を区別できる。
+ * 空の数表に対する送出は V3a と V3c にある。
+ */
+static void testV8()
+{
+    ThAPotential ap = make_table(11);
+    const std::size_t n = ap.Size();
+    std::printf("      V8 n=%d ln_r front=%.17Lg back=%.17Lg edge=%.17Lg\n",
+                (int)n, ap.ln_r_[0], ap.ln_r_[n-1], ap.GetEdgeLnR_m());
+    check(same_bits(ap.GetEdgeLnR_m(), ap.ln_r_[n-1])
+       && !same_bits(ap.GetEdgeLnR_m(), ap.ln_r_[0])
+       && same_bits(ap.GetEdgeR_m(),  ap.r_m_[n-1])
+       && !same_bits(ap.GetEdgeR_m(),  ap.r_m_[0]),
+          "V8a GetEdgeR_m and GetEdgeLnR_m return the last point");
+
+    ThAPotential empty;
+    check(!empty.IsReady() && empty.Size() == 0
+       && ap.IsReady() && ap.Size() == 11,
+          "V8b IsReady tells whether the table is loaded");
+
+    // 読み込んだ直後も同じであること。
+    {
+        const std::string path = tmp_path("edge");
+        ap.SaveToFile(path);
+        ThAPotential dst;
+        check(!dst.IsReady(), "V8c a fresh instance is not ready");
+        dst.LoadFromFile(path);
+        check(dst.IsReady()
+           && same_bits(dst.GetEdgeLnR_m(), ap.GetEdgeLnR_m())
+           && same_bits(dst.GetEdgeR_m(),   ap.GetEdgeR_m()),
+              "V8d the edge survives a round trip");
+    }
 }
 
 // =====================================================================
@@ -646,6 +796,7 @@ int main()
     testV5();
     testV6();
     testV7();
+    testV8();
     std::printf("%s  failures = %d\n", g_fail ? "RESULT FAIL" : "RESULT OK", g_fail);
     return g_fail ? 1 : 0;
 }
