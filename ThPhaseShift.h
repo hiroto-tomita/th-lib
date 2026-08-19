@@ -18,7 +18,8 @@
  * 状態ベクトル (u, u') のいずれにもdoubleを経由させない。
  * MinGW x86_64 のlong doubleはx87拡張倍精度 (仮数64ビット、
  * eps = 1.084e-19) であり、double (仮数53ビット、eps = 2.220e-16) より
- * 3.4桁細かい。ThAtomicPotentialの a_bohr、r_bohr、V_hartree、GetV は
+ * 3.4桁細かい。ThAtomicPotentialの a_bohr_、r_bohr_、V_hartree_、GetV_hartree は
+ * [ORIG]  * 3.4桁細かい。ThAtomicPotentialの a_bohr、r_bohr、V_hartree、GetV は
  * すでにlong doubleなので、r と h だけをdoubleにすると鎖の途中に
  * 1箇所だけ粗い関節が入ることになる。
  *
@@ -55,8 +56,8 @@
  * =========================================================
  * 積分区間は [r0, a] であり、最終ステップの k4 段の評価点は厳密に a とする。
  * 刻みを h = (a - r0)/n_step として評価点を r0 + i h で作ると、丸めにより
- * 最終ステップの右端が a を 1 ulp 超えることがある。ThAtomicPotential::GetV は
- * r > a_bohr で 0 を返すため、超えた瞬間に 2V(a) が k4 の重み h/6 のまま
+ * 最終ステップの右端が a を 1 ulp 超えることがある。ThAtomicPotential::GetV_hartree は
+ * r > a_bohr_ で 0 を返すため、超えた瞬間に 2V(a) が k4 の重み h/6 のまま
  * 丸ごと脱落し、gamma_l が (h/6)|U(a)| だけずれる。切断クーロンなら
  * (h/6)(2Z/a) である。既定の n_step = 4000 でも発現し、S行列で 1e-3 級の
  * 誤差になる。そこで最終ステップの右端だけを a に固定する。
@@ -215,7 +216,8 @@ public:
         const long double gamma = LogDerivative(pot, l, k, r0, n_step, save_profile);
 
         long double N, D;
-        _matching_nd(gamma, k, pot.a_bohr, l, N, D);
+        _matching_nd(gamma, k, pot.a_bohr_, l, N, D);
+        // [ORIG]        _matching_nd(gamma, k, pot.a_bohr, l, N, D);
         if(std::fabs(D) < 1.0e-300L){          //共鳴。delta_l = +-pi/2
             const long double half_pi = std::acos(-1.0L) * 0.5L;
             return (N >= 0.0L) ? half_pi : -half_pi;
@@ -259,7 +261,8 @@ public:
     {
         const long double gamma = LogDerivative(pot, l, k, r0, n_step, save_profile);
         long double N, D;
-        _matching_nd(gamma, k, pot.a_bohr, l, N, D);
+        _matching_nd(gamma, k, pot.a_bohr_, l, N, D);
+        // [ORIG]        _matching_nd(gamma, k, pot.a_bohr, l, N, D);
         if(N == 0.0L && D == 0.0L){
             throw std::invalid_argument("ThPhaseShift::ComputeExp2iDeltaAtL: N = D = 0");
         }
@@ -315,7 +318,8 @@ public:
         if(k <= 0.0L) {throw std::invalid_argument("ThPhaseShift::LogDerivative: k <= 0");}
         if(r0 <= 0.0L) {throw std::invalid_argument("ThPhaseShift::LogDerivative: r0 <= 0");}
         if(n_step < 1) {throw std::invalid_argument("ThPhaseShift::LogDerivative: n_step < 1");}
-        const long double a = pot.a_bohr;
+        const long double a = pot.a_bohr_;
+        // [ORIG]        const long double a = pot.a_bohr;
         if(a <= 0.0L) {throw std::invalid_argument("ThPhaseShift::LogDerivative: a_bohr <= 0");}
         if(a <= r0) {throw std::invalid_argument("ThPhaseShift::LogDerivative: a_bohr <= r0");}
 
@@ -427,7 +431,8 @@ private:
      *     d(u')/dr = [ l(l+1)/r^2 + 2V(r) - k^2 ] u
      *
      * 第2式の括弧が A_l(r) の (2,1) 成分にあたる。U = 2V は原子単位での簡約形。
-     * ポテンシャルの評価は pot.GetV(r) の1回だけで、r > a_bohr では 0 が返る。
+     * ポテンシャルの評価は pot.GetV_hartree(r) の1回だけで、r > a_bohr_ では 0 が返る。
+     * [ORIG]      * ポテンシャルの評価は pot.GetV(r) の1回だけで、r > a_bohr では 0 が返る。
      *
      * \param r   評価点 [Bohr] (r > 0)
      * \param l   軌道量子数
@@ -440,7 +445,8 @@ private:
         long double r, int l, long double k,
         const ThAtomicPotential &pot, const State &y)
     {
-        const long double Vr   = pot.GetV(r); // [Hartree]
+        const long double Vr   = pot.GetV_hartree(r); // [Hartree]
+        // [ORIG]        const long double Vr   = pot.GetV(r); // [Hartree]
         const long double cent = static_cast<long double>(l)
                                  * static_cast<long double>(l + 1) / (r*r);
         const long double c    = cent + 2.0L * Vr - k * k;

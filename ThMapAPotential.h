@@ -48,7 +48,8 @@
  * シリアライザを通すので、字面の一致は再現ではなく構造から従う。
  *
  * 単位は r が meter、ln_r が無次元 (meter で測った数値の自然対数)、V が eV で
- * 引力が負である。原子単位系への換算は ToAtomicUnits が行う。
+ * 引力が負である。原子単位系 (ln(r/Bohr)、Hartree) への換算は ToAtomicUnits が行う。
+ * [ORIG]  * 引力が負である。原子単位系への換算は ToAtomicUnits が行う。
  *
  * 書き手は TMSP62 に2つあり字面が2種類ある。TmDocCalcPotential::FileBox は
  * material / atom / comment を出し、TmAPotential::SaveToFile は出さない。
@@ -195,32 +196,44 @@ public:
     std::string material_;         //!< ファイルの material 要素
     std::string comment_;          //!< ファイルの comment 要素
 
-    std::vector<long double> r_m_;  //!< 動径座標 [meter]
-    std::vector<long double> ln_r_; //!< ln(r/1 m)。無次元
+    std::vector<long double> r_meter_;  //!< 動径座標 [meter]
+    // [ORIG] std::vector<long double> r_m_;  //!< 動径座標 [meter]
+    std::vector<long double> ln_r_meter_; //!< ln(r/1 m)。無次元
+    // [ORIG] std::vector<long double> ln_r_; //!< ln(r/1 m)。無次元
     std::vector<long double> V_eV_; //!< ポテンシャル [eV]。引力が負
 
     //! 数表を持っているか。
-    bool IsReady() const { return !r_m_.empty(); }
+    bool IsReady() const { return !r_meter_.empty(); }
+    // [ORIG] bool IsReady() const { return !r_m_.empty(); }
 
     //! 点数。
-    std::size_t Size() const { return r_m_.size(); }
+    std::size_t Size() const { return r_meter_.size(); }
+    // [ORIG] std::size_t Size() const { return r_m_.size(); }
 
     //! マフィンティン境界の半径 [meter]。数表が空なら invalid_argument。
-    long double GetEdgeR_m() const
+    long double GetEdgeR_meter() const
+    // [ORIG] long double GetEdgeR_m() const
     {
-        if(r_m_.empty()){
-            throw std::invalid_argument("ThAPotential::GetEdgeR_m: no data");
+        if(r_meter_.empty()){
+        // [ORIG] if(r_m_.empty()){
+            throw std::invalid_argument("ThAPotential::GetEdgeR_meter: no data");
+            // [ORIG] throw std::invalid_argument("ThAPotential::GetEdgeR_m: no data");
         }
-        return r_m_.back();
+        return r_meter_.back();
+        // [ORIG] return r_m_.back();
     }
 
     //! マフィンティン境界の ln r。数表が空なら invalid_argument。
-    long double GetEdgeLnR_m() const
+    long double GetEdgeLnR_meter() const
+    // [ORIG] long double GetEdgeLnR_m() const
     {
-        if(ln_r_.empty()){
-            throw std::invalid_argument("ThAPotential::GetEdgeLnR_m: no data");
+        if(ln_r_meter_.empty()){
+        // [ORIG] if(ln_r_.empty()){
+            throw std::invalid_argument("ThAPotential::GetEdgeLnR_meter: no data");
+            // [ORIG] throw std::invalid_argument("ThAPotential::GetEdgeLnR_m: no data");
         }
-        return ln_r_.back();
+        return ln_r_meter_.back();
+        // [ORIG] return ln_r_.back();
     }
 
     /*!
@@ -249,8 +262,10 @@ public:
         // [ORIG]     _ValidateForWrite(tag);
         // [ORIG] }else{
         if(!writing){
-            r_m_.clear();
-            ln_r_.clear();
+            r_meter_.clear();
+            // [ORIG] r_m_.clear();
+            ln_r_meter_.clear();
+            // [ORIG] ln_r_.clear();
             V_eV_.clear();
             material_.clear();
             atom_element_.clear();
@@ -281,9 +296,12 @@ public:
         for(std::size_t i = 0; ; ++i){
             std::string sr, sl, sv;
             if(writing){
-                if(i >= r_m_.size()) break;
-                sr = _ToText(tag, "r",    r_m_ [i]);
-                sl = _ToText(tag, "ln_r", ln_r_[i]);
+                if(i >= r_meter_.size()) break;
+                // [ORIG] if(i >= r_m_.size()) break;
+                sr = _ToText(tag, "r",    r_meter_ [i]);
+                // [ORIG] sr = _ToText(tag, "r",    r_m_ [i]);
+                sl = _ToText(tag, "ln_r", ln_r_meter_[i]);
+                // [ORIG] sl = _ToText(tag, "ln_r", ln_r_[i]);
                 sv = _ToText(tag, "V",    V_eV_[i]);
             }
             if(!bf.OpenRack("i")) break;
@@ -295,15 +313,18 @@ public:
                 if(!fr || !fl || !fv){
                     throw std::invalid_argument(tag + "<i> lacks r, ln_r or V");
                 }
-                r_m_ .push_back(_ToValue(tag, "r",    sr));
-                ln_r_.push_back(_ToValue(tag, "ln_r", sl));
+                r_meter_ .push_back(_ToValue(tag, "r",    sr));
+                // [ORIG] r_m_ .push_back(_ToValue(tag, "r",    sr));
+                ln_r_meter_.push_back(_ToValue(tag, "ln_r", sl));
+                // [ORIG] ln_r_.push_back(_ToValue(tag, "ln_r", sl));
                 V_eV_.push_back(_ToValue(tag, "V",    sv));
             }
         }
         bf.CloseRack(); // data
         bf.CloseRack(); // root
 
-        if(!writing && r_m_.empty()){
+        if(!writing && r_meter_.empty()){
+        // [ORIG] if(!writing && r_m_.empty()){
             throw std::invalid_argument(tag + "<data> has no <i> element");
         }
     }
@@ -403,29 +424,73 @@ public:
     }
 
     /*!
-     * \brief 原子単位系へ換算する。meter -> Bohr、eV -> Hartree。
+     * rief 原子単位系へ換算する。ln(r/m) -> ln(r/Bohr)、eV -> Hartree。
      *
      * 1 Bohr = kBohrToAngst * 1e-10 m、1 Hartree = kHartreeToEV eV である。
      * 定数は ThAtomicPotential.h にある。
+     *
+     * 返すのは r [Bohr] ではなく ln r である。ThAtomicPotential::InitFromLnRGrid が
+     * ln r 格子を取るためで、r が要る側は exp で導ける。ln r を正とする方針に従う。
+     *
+     *     ln(r/Bohr) = ln(r/1 m) - ln(a0[m])
+     *
+     * 定数差だけで作る。exp と ln を往復させないので ln r 格子の等間隔性が丸めで
+     * 崩れない。r_meter_ を経由しないため、6桁で書かれたファイルで r と ln_r が
+     * 相対 4.3e-5 食い違っていても ln_r 側だけが使われる。
+     *
+     * S5 では out_r_bohr を返していた。S3a で出力を変えた。
      */
     void ToAtomicUnits(
-        std::vector<long double> &out_r_bohr,
+        std::vector<long double> &out_ln_r_bohr,
         std::vector<long double> &out_V_hartree) const
     {
         const std::string tag = "ThAPotential::ToAtomicUnits: ";
-        if(r_m_.empty()){
+        if(ln_r_meter_.empty()){
             throw std::invalid_argument(tag + "no data");
         }
-        if(V_eV_.size() != r_m_.size()){
-            throw std::invalid_argument(tag + "r_m_ and V_eV_ have different sizes");
+        if(V_eV_.size() != ln_r_meter_.size()){
+            throw std::invalid_argument(tag + "ln_r_meter_ and V_eV_ have different sizes");
         }
-        const long double bohr_m = kBohrToAngst * 1.0e-10L;
-        out_r_bohr   .assign(r_m_.size(), 0.0L);
-        out_V_hartree.assign(r_m_.size(), 0.0L);
-        for(std::size_t i = 0; i < r_m_.size(); ++i){
-            out_r_bohr[i]    = r_m_ [i] / bohr_m;
+        const long double bohr_m    = kBohrToAngst * 1.0e-10L;
+        const long double ln_bohr_m = std::log(bohr_m);
+        out_ln_r_bohr.assign(ln_r_meter_.size(), 0.0L);
+        out_V_hartree.assign(ln_r_meter_.size(), 0.0L);
+        for(std::size_t i = 0; i < ln_r_meter_.size(); ++i){
+            out_ln_r_bohr[i] = ln_r_meter_[i] - ln_bohr_m;
             out_V_hartree[i] = V_eV_[i] / kHartreeToEV;
         }
+        // [ORIG] /*!
+        // [ORIG] * \brief 原子単位系へ換算する。meter -> Bohr、eV -> Hartree。
+        // [ORIG] *
+        // [ORIG] * 1 Bohr = kBohrToAngst * 1e-10 m、1 Hartree = kHartreeToEV eV である。
+        // [ORIG] * 定数は ThAtomicPotential.h にある。
+        // [ORIG] */
+        // [ORIG] void ToAtomicUnits(
+        // [ORIG] std::vector<long double> &out_r_bohr,
+        // [ORIG] std::vector<long double> &out_V_hartree) const
+        // [ORIG] {
+        // [ORIG] const std::string tag = "ThAPotential::ToAtomicUnits: ";
+        // [ORIG] if(r_meter_.empty()){
+        // [ORIG] // [ORIG] if(r_m_.empty()){
+        // [ORIG] throw std::invalid_argument(tag + "no data");
+        // [ORIG] }
+        // [ORIG] if(V_eV_.size() != r_meter_.size()){
+        // [ORIG] // [ORIG] if(V_eV_.size() != r_m_.size()){
+        // [ORIG] throw std::invalid_argument(tag + "r_meter_ and V_eV_ have different sizes");
+        // [ORIG] // [ORIG] throw std::invalid_argument(tag + "r_m_ and V_eV_ have different sizes");
+        // [ORIG] }
+        // [ORIG] const long double bohr_m = kBohrToAngst * 1.0e-10L;
+        // [ORIG] out_r_bohr   .assign(r_meter_.size(), 0.0L);
+        // [ORIG] // [ORIG] out_r_bohr   .assign(r_m_.size(), 0.0L);
+        // [ORIG] out_V_hartree.assign(r_meter_.size(), 0.0L);
+        // [ORIG] // [ORIG] out_V_hartree.assign(r_m_.size(), 0.0L);
+        // [ORIG] for(std::size_t i = 0; i < r_meter_.size(); ++i){
+        // [ORIG] // [ORIG] for(std::size_t i = 0; i < r_m_.size(); ++i){
+        // [ORIG] out_r_bohr[i]    = r_meter_ [i] / bohr_m;
+        // [ORIG] // [ORIG] out_r_bohr[i]    = r_m_ [i] / bohr_m;
+        // [ORIG] out_V_hartree[i] = V_eV_[i] / kHartreeToEV;
+        // [ORIG] }
+        // [ORIG] }
     }
 
     // -----------------------------------------------------------------
@@ -436,20 +501,24 @@ public:
      */
     long double MeanLnRStep() const
     {
-        const std::size_t n = ln_r_.size();
+        const std::size_t n = ln_r_meter_.size();
+        // [ORIG] const std::size_t n = ln_r_.size();
         if(n < 2) return 0.0L;
-        return (ln_r_[n-1] - ln_r_[0]) / static_cast<long double>(n - 1);
+        return (ln_r_meter_[n-1] - ln_r_meter_[0]) / static_cast<long double>(n - 1);
+        // [ORIG] return (ln_r_[n-1] - ln_r_[0]) / static_cast<long double>(n - 1);
     }
 
     //! max_i |h_i - hbar|。点が2未満なら0。
     long double MaxLnRDeviation() const
     {
-        const std::size_t n = ln_r_.size();
+        const std::size_t n = ln_r_meter_.size();
+        // [ORIG] const std::size_t n = ln_r_.size();
         if(n < 2) return 0.0L;
         const long double hbar = MeanLnRStep();
         long double worst = 0.0L;
         for(std::size_t i = 1; i < n; ++i){
-            const long double dev = std::fabs((ln_r_[i] - ln_r_[i-1]) - hbar);
+            const long double dev = std::fabs((ln_r_meter_[i] - ln_r_meter_[i-1]) - hbar);
+            // [ORIG] const long double dev = std::fabs((ln_r_[i] - ln_r_[i-1]) - hbar);
             if(!(dev <= worst)) worst = dev;
         }
         return worst;
@@ -467,7 +536,8 @@ public:
      */
     bool IsUniformLnRGrid() const
     {
-        const std::size_t n = ln_r_.size();
+        const std::size_t n = ln_r_meter_.size();
+        // [ORIG] const std::size_t n = ln_r_.size();
         if(n < 2) return false;
         const long double hbar = MeanLnRStep();
         if(!(hbar > 0.0L))       return false;
@@ -486,13 +556,17 @@ public:
      */
     long double MaxExpLnRMismatch() const
     {
-        const std::size_t n = r_m_.size();
-        if(n == 0 || ln_r_.size() != n) return 0.0L;
+        const std::size_t n = r_meter_.size();
+        // [ORIG] const std::size_t n = r_m_.size();
+        if(n == 0 || ln_r_meter_.size() != n) return 0.0L;
+        // [ORIG] if(n == 0 || ln_r_.size() != n) return 0.0L;
         long double worst = 0.0L;
         for(std::size_t i = 0; i < n; ++i){
-            if(r_m_[i] == 0.0L) continue;
+            if(r_meter_[i] == 0.0L) continue;
+            // [ORIG] if(r_m_[i] == 0.0L) continue;
             const long double rel =
-                std::fabs(std::exp(ln_r_[i]) - r_m_[i]) / std::fabs(r_m_[i]);
+                std::fabs(std::exp(ln_r_meter_[i]) - r_meter_[i]) / std::fabs(r_meter_[i]);
+                // [ORIG] std::fabs(std::exp(ln_r_[i]) - r_m_[i]) / std::fabs(r_m_[i]);
             if(!(rel <= worst)) worst = rel;
         }
         return worst;
@@ -508,14 +582,19 @@ private:
      */
     void _ValidateForWrite(const std::string &tag) const
     {
-        if(r_m_.empty()){
+        if(r_meter_.empty()){
+        // [ORIG] if(r_m_.empty()){
             throw std::invalid_argument(tag + "no data point to write");
         }
-        if(ln_r_.size() != r_m_.size() || V_eV_.size() != r_m_.size()){
-            throw std::invalid_argument(tag + "r_m_, ln_r_ and V_eV_ have different sizes");
+        if(ln_r_meter_.size() != r_meter_.size() || V_eV_.size() != r_meter_.size()){
+        // [ORIG] if(ln_r_.size() != r_m_.size() || V_eV_.size() != r_m_.size()){
+            throw std::invalid_argument(tag + "r_meter_, ln_r_meter_ and V_eV_ have different sizes");
+            // [ORIG] throw std::invalid_argument(tag + "r_m_, ln_r_ and V_eV_ have different sizes");
         }
-        for(std::size_t i = 0; i < r_m_.size(); ++i){
-            if(!std::isfinite(r_m_[i]) || !std::isfinite(ln_r_[i]) || !std::isfinite(V_eV_[i])){
+        for(std::size_t i = 0; i < r_meter_.size(); ++i){
+        // [ORIG] for(std::size_t i = 0; i < r_m_.size(); ++i){
+            if(!std::isfinite(r_meter_[i]) || !std::isfinite(ln_r_meter_[i]) || !std::isfinite(V_eV_[i])){
+            // [ORIG] if(!std::isfinite(r_m_[i]) || !std::isfinite(ln_r_[i]) || !std::isfinite(V_eV_[i])){
                 throw std::invalid_argument(tag + "non-finite value in the table");
             }
         }
@@ -524,8 +603,10 @@ private:
     //! 3本と文字列をまとめて差し替える。送出しうる複製を先に済ませてから swap する。
     void _Assign(ThAPotential &src)
     {
-        r_m_ .swap(src.r_m_);
-        ln_r_.swap(src.ln_r_);
+        r_meter_ .swap(src.r_meter_);
+        // [ORIG] r_m_ .swap(src.r_m_);
+        ln_r_meter_.swap(src.ln_r_meter_);
+        // [ORIG] ln_r_.swap(src.ln_r_);
         V_eV_.swap(src.V_eV_);
         atom_name_        = src.atom_name_;
         atom_element_     = src.atom_element_;

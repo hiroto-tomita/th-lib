@@ -84,8 +84,10 @@ static ThAPotential make_table(std::size_t n, LD z = 29.0L,
         const LD lnr = ln_r0 + step * static_cast<LD>(i);
         const LD r   = std::exp(lnr);
         const LD r_bohr = r / bohr_m;
-        ap.ln_r_.push_back(lnr);
-        ap.r_m_ .push_back(r);
+        ap.ln_r_meter_.push_back(lnr);
+        // [ORIG] ap.ln_r_.push_back(lnr);
+        ap.r_meter_ .push_back(r);
+        // [ORIG] ap.r_m_ .push_back(r);
         ap.V_eV_.push_back(-z / r_bohr * kHartreeToEV);
     }
     return ap;
@@ -125,8 +127,10 @@ static void testV1()
         }
         for(std::size_t i = 0; i < src.Size(); ++i){
             compared += 3;
-            if(!same_bits(dst.r_m_ [i], src.r_m_ [i])) ++mismatched;
-            if(!same_bits(dst.ln_r_[i], src.ln_r_[i])) ++mismatched;
+            if(!same_bits(dst.r_meter_ [i], src.r_meter_ [i])) ++mismatched;
+            // [ORIG] if(!same_bits(dst.r_m_ [i], src.r_m_ [i])) ++mismatched;
+            if(!same_bits(dst.ln_r_meter_[i], src.ln_r_meter_[i])) ++mismatched;
+            // [ORIG] if(!same_bits(dst.ln_r_[i], src.ln_r_[i])) ++mismatched;
             if(!same_bits(dst.V_eV_[i], src.V_eV_[i])) ++mismatched;
         }
         if(dst.material_     != src.material_)     meta_ok = false;
@@ -147,8 +151,10 @@ static void testV1()
         dst.LoadFromString(xml);
         bool ok = (dst.Size() == src.Size());
         for(std::size_t i = 0; ok && i < src.Size(); ++i){
-            ok = same_bits(dst.r_m_[i],  src.r_m_[i])
-              && same_bits(dst.ln_r_[i], src.ln_r_[i])
+            ok = same_bits(dst.r_meter_[i],  src.r_meter_[i])
+            // [ORIG] ok = same_bits(dst.r_m_[i],  src.r_m_[i])
+              && same_bits(dst.ln_r_meter_[i], src.ln_r_meter_[i])
+              // [ORIG] && same_bits(dst.ln_r_[i], src.ln_r_[i])
               && same_bits(dst.V_eV_[i], src.V_eV_[i]);
         }
         check(ok, "V1c round trip through a string is bit exact");
@@ -207,10 +213,13 @@ static void testV2()
                      && (ap.material_     == "Cu")
                      && (ap.atom_element_ == "Cu")
                      && (ap.comment_      == "one dimensional potential")
-                     && same_bits(ap.r_m_ [0], 1e-16L)
-                     && same_bits(ap.ln_r_[1], -36.8314L)
+                     && same_bits(ap.r_meter_ [0], 1e-16L)
+                     // [ORIG] && same_bits(ap.r_m_ [0], 1e-16L)
+                     && same_bits(ap.ln_r_meter_[1], -36.8314L)
+                     // [ORIG] && same_bits(ap.ln_r_[1], -36.8314L)
                      && same_bits(ap.V_eV_[2], -1.21011e+06L)
-                     && same_bits(ap.GetEdgeR_m(), 1.0202e-16L);
+                     && same_bits(ap.GetEdgeR_meter(), 1.0202e-16L);
+                     // [ORIG] && same_bits(ap.GetEdgeR_m(), 1.0202e-16L);
         std::printf("      V2 with meta: n=%d material=[%s] atom=[%s]\n",
                     (int)ap.Size(), ap.material_.c_str(), ap.atom_element_.c_str());
         check(ok, "V2a reads the TMSP62 layout with metadata");
@@ -222,7 +231,8 @@ static void testV2()
                      && ap.material_.empty()
                      && ap.atom_element_.empty()
                      && ap.comment_.empty()
-                     && same_bits(ap.r_m_[1], 1.01005e-16L)
+                     && same_bits(ap.r_meter_[1], 1.01005e-16L)
+                     // [ORIG] && same_bits(ap.r_m_[1], 1.01005e-16L)
                      && same_bits(ap.V_eV_[0], -1.23457e+06L);
         std::printf("      V2 no meta: n=%d\n", (int)ap.Size());
         check(ok, "V2b reads the TMSP62 layout without metadata");
@@ -320,8 +330,10 @@ static void body_size_gap()  { ThAPotential ap = make_table(5);
                                ap.V_eV_.pop_back();
                                ap.ToXmlString(); }
 static void body_find_miss() { ThMapAPotential m; m.Find("no_such_atom"); }
-static void body_edge_empty(){ ThAPotential ap; ap.GetEdgeR_m(); }
-static void body_edge_lnr_empty(){ ThAPotential ap; ap.GetEdgeLnR_m(); }
+static void body_edge_empty(){ ThAPotential ap; ap.GetEdgeR_meter(); }
+// [ORIG] static void body_edge_empty(){ ThAPotential ap; ap.GetEdgeR_m(); }
+static void body_edge_lnr_empty(){ ThAPotential ap; ap.GetEdgeLnR_meter(); }
+// [ORIG] static void body_edge_lnr_empty(){ ThAPotential ap; ap.GetEdgeLnR_m(); }
 static void body_units_empty(){ ThAPotential ap;
                                 std::vector<LD> a, b;
                                 ap.ToAtomicUnits(a, b); }
@@ -367,21 +379,25 @@ static void testV3()
        && throws_with(body_no_data,  "<data> not found")
        && throws_with(body_empty_data, "no <i> element")
        && throws_with(body_write_nonfinite, "non-finite")
-       && throws_with(body_edge_empty,     "GetEdgeR_m")
-       && throws_with(body_edge_lnr_empty, "GetEdgeLnR_m"),
+       && throws_with(body_edge_empty,     "GetEdgeR_meter")
+       // [ORIG] && throws_with(body_edge_empty,     "GetEdgeR_m")
+       && throws_with(body_edge_lnr_empty, "GetEdgeLnR_meter"),
+       // [ORIG] && throws_with(body_edge_lnr_empty, "GetEdgeLnR_m"),
           "V3c the message identifies which check fired");
 
     // 送出後にインスタンスが変わっていないこと。
     {
         ThAPotential ap = make_table(7);
         const std::size_t n0 = ap.Size();
-        const LD r0 = ap.r_m_[0];
+        const LD r0 = ap.r_meter_[0];
+        // [ORIG] const LD r0 = ap.r_m_[0];
         bool threw = false;
         try{ ap.LoadFromString("<tmsp_potential_file><data></data>\n"
                                "</tmsp_potential_file>\n"); }
         catch(const std::invalid_argument &){ threw = true; }
         catch(...){ }
-        check(threw && ap.Size() == n0 && same_bits(ap.r_m_[0], r0),
+        check(threw && ap.Size() == n0 && same_bits(ap.r_meter_[0], r0),
+        // [ORIG] check(threw && ap.Size() == n0 && same_bits(ap.r_m_[0], r0),
               "V3b a failed load leaves the instance unchanged");
     }
 
@@ -484,8 +500,10 @@ static void testV3()
         dst.LoadFromFile(path);
         bool ok = (dst.Size() == src.Size());
         for(std::size_t i = 0; ok && i < src.Size(); ++i){
-            ok = same_bits(dst.r_m_[i],  src.r_m_[i])
-              && same_bits(dst.ln_r_[i], src.ln_r_[i])
+            ok = same_bits(dst.r_meter_[i],  src.r_meter_[i])
+            // [ORIG] ok = same_bits(dst.r_m_[i],  src.r_m_[i])
+              && same_bits(dst.ln_r_meter_[i], src.ln_r_meter_[i])
+              // [ORIG] && same_bits(dst.ln_r_[i], src.ln_r_[i])
               && same_bits(dst.V_eV_[i], src.V_eV_[i]);
         }
         check(ok && dst.material_ == src.material_,
@@ -507,11 +525,15 @@ static void testV4()
     ap.material_     = "Cu";
     ap.atom_element_ = "Cu";
     ap.comment_      = "";              // 空要素になる
-    ap.r_m_  .push_back(1.0L);
-    ap.ln_r_ .push_back(0.0L);
+    ap.r_meter_  .push_back(1.0L);
+    // [ORIG] ap.r_m_  .push_back(1.0L);
+    ap.ln_r_meter_ .push_back(0.0L);
+    // [ORIG] ap.ln_r_ .push_back(0.0L);
     ap.V_eV_ .push_back(-2.0L);
-    ap.r_m_  .push_back(2.0L);
-    ap.ln_r_ .push_back(0.5L);
+    ap.r_meter_  .push_back(2.0L);
+    // [ORIG] ap.r_m_  .push_back(2.0L);
+    ap.ln_r_meter_ .push_back(0.5L);
+    // [ORIG] ap.ln_r_ .push_back(0.5L);
     ap.V_eV_ .push_back(-1.0L);
     const std::string xml = ap.ToXmlString();
     std::printf("      V4 xml =\n%s", xml.c_str());
@@ -545,13 +567,16 @@ static void testV4()
     // 21桁で書かれること。6桁なら往復が壊れる値を使う。
     {
         ThAPotential a3;
-        a3.r_m_ .push_back(1.2345678901234567890L);
-        a3.ln_r_.push_back(0.0L);
+        a3.r_meter_ .push_back(1.2345678901234567890L);
+        // [ORIG] a3.r_m_ .push_back(1.2345678901234567890L);
+        a3.ln_r_meter_.push_back(0.0L);
+        // [ORIG] a3.ln_r_.push_back(0.0L);
         a3.V_eV_.push_back(-1.0L);
         const std::string x3 = a3.ToXmlString();
         ThAPotential a4;
         a4.LoadFromString(x3);
-        check(same_bits(a4.r_m_[0], a3.r_m_[0]),
+        check(same_bits(a4.r_meter_[0], a3.r_meter_[0]),
+        // [ORIG] check(same_bits(a4.r_m_[0], a3.r_m_[0]),
               "V4e 21 significant digits keep the value exactly");
     }
 }
@@ -562,36 +587,137 @@ static void testV4()
 static void testV5()
 {
     ThAPotential ap;
-    const LD bohr_m = kBohrToAngst * 1.0e-10L;
-    ap.r_m_ .push_back(bohr_m);          // ちょうど 1 Bohr
-    ap.ln_r_.push_back(std::log(bohr_m));
-    ap.V_eV_.push_back(-kHartreeToEV);   // ちょうど -1 Hartree
-    ap.r_m_ .push_back(2.0L * bohr_m);
-    ap.ln_r_.push_back(std::log(2.0L * bohr_m));
+    const LD bohr_m    = kBohrToAngst * 1.0e-10L;
+    const LD ln_bohr_m = std::log(bohr_m);
+    ap.r_meter_ .push_back(bohr_m);              // ちょうど 1 Bohr
+    ap.ln_r_meter_.push_back(ln_bohr_m);
+    ap.V_eV_.push_back(-kHartreeToEV);           // ちょうど -1 Hartree
+    ap.r_meter_ .push_back(2.0L * bohr_m);
+    ap.ln_r_meter_.push_back(ln_bohr_m + std::log(2.0L));
     ap.V_eV_.push_back(-0.5L * kHartreeToEV);
 
-    std::vector<LD> rb, vh;
-    ap.ToAtomicUnits(rb, vh);
-    std::printf("      V5 r_bohr = %.17Lg, %.17Lg   V_hartree = %.17Lg, %.17Lg\n",
-                rb[0], rb[1], vh[0], vh[1]);
-    const bool known = same_bits(rb[0], 1.0L) && same_bits(rb[1], 2.0L)
+    std::vector<LD> lx, vh;
+    ap.ToAtomicUnits(lx, vh);
+    std::printf("      V5 ln_r_bohr = %.17Lg, %.17Lg   V_hartree = %.17Lg, %.17Lg\n",
+                lx[0], lx[1], vh[0], vh[1]);
+    /*
+     * ln(1 Bohr / Bohr) = 0 は定数差が同じ値どうしで打ち消すので全ビットで出る。
+     * V も割り算1回なので全ビットで出る。
+     *
+     * ln(2 Bohr / Bohr) = ln 2 は全ビットにならない。ln_r_meter_[1] は
+     * ln(a0) + ln 2 を丸めた値であり、そこから ln(a0) を引いても元の ln 2 には
+     * 戻らないためである。|ln(a0)| = 23.66 なので誤差は ulp 相当の 2.6e-18 に
+     * とどまる。ここは絶対値で見る。
+     */
+    const LD dev_ln2 = std::fabs(lx[1] - std::log(2.0L));
+    std::printf("      V5 |ln_r_bohr[1] - ln 2| = %.6Lg\n", dev_ln2);
+    const bool known = same_bits(lx[0], 0.0L) && (dev_ln2 <= 1.0e-17L)
                     && same_bits(vh[0], -1.0L) && same_bits(vh[1], -0.5L);
     check(known, "V5a conversion matches the known values exactly");
 
-    // 往復。r_m -> r_bohr -> r_m。
+    /*
+     * 往復。ln(r/m) -> ln(r/Bohr) -> ln(r/m)。
+     *
+     * 定数差だけなので往復は絶対誤差で見る。ln r は 1 の桁の数なので、相対で見ると
+     * 0 に近い点で発散し、換算の質ではなく格子の置き方を測ってしまう。
+     */
     {
         ThAPotential src = make_table(101);
-        std::vector<LD> rb2, vh2;
-        src.ToAtomicUnits(rb2, vh2);
+        std::vector<LD> lx2, vh2;
+        src.ToAtomicUnits(lx2, vh2);
         LD worst = 0.0L;
         for(std::size_t i = 0; i < src.Size(); ++i){
-            const LD back = rb2[i] * bohr_m;
-            const LD rel  = std::fabs(back - src.r_m_[i]) / std::fabs(src.r_m_[i]);
-            if(!(rel <= worst)) worst = rel;
+            const LD back = lx2[i] + ln_bohr_m;
+            const LD dev  = std::fabs(back - src.ln_r_meter_[i]);
+            if(!(dev <= worst)) worst = dev;
         }
-        std::printf("      V5 max |r -> bohr -> r| relative = %.6Lg\n", worst);
-        check(worst <= 1.0e-19L, "V5b the unit round trip is within 1e-19 relative");
+        std::printf("      V5 max |ln r -> bohr -> ln r| absolute = %.6Lg\n", worst);
+        check(worst <= 1.0e-17L, "V5b the unit round trip is within 1e-17 absolute");
     }
+
+    // 格子の刻みは基準の取り方に依存しない。定数差なので h_i がそのまま残る。
+    {
+        ThAPotential src = make_table(1409);
+        std::vector<LD> lx3, vh3;
+        src.ToAtomicUnits(lx3, vh3);
+        LD worst = 0.0L;
+        for(std::size_t i = 1; i < src.Size(); ++i){
+            const LD h_m = src.ln_r_meter_[i] - src.ln_r_meter_[i-1];
+            const LD h_b = lx3[i] - lx3[i-1];
+            const LD dev = std::fabs(h_b - h_m);
+            if(!(dev <= worst)) worst = dev;
+        }
+        std::printf("      V5 max |h_bohr - h_meter| = %.6Lg\n", worst);
+        check(worst <= 1.0e-17L, "V5c the ln r step survives the unit shift");
+    }
+
+    /*
+     * 換算が ln_r_meter_ を使い、r_meter_ を経由しないこと。
+     *
+     * 6桁で書かれたファイルでは r と ln_r が独立に丸められ、exp(ln_r) と r が相対
+     * 4.3e-5 食い違う (V6e)。ln r を正とする方針なので、換算は ln_r 側だけを使う。
+     * 同じ食い違いを持つ数表を作り、出力が ln_r_meter_ - ln(a0) に全ビットで一致
+     * すること、および log(r_meter_) 経由の値とは食い違うことを見る。
+     */
+    {
+        ThAPotential ap6 = make_table(401);
+        for(std::size_t i = 0; i < ap6.Size(); ++i){
+            ap6.ln_r_meter_[i] = round_sig(ap6.ln_r_meter_[i], 6);
+            ap6.r_meter_ [i]   = round_sig(ap6.r_meter_ [i],   6);
+        }
+        std::vector<LD> lx4, vh4;
+        ap6.ToAtomicUnits(lx4, vh4);
+        bool from_lnr = true;
+        LD gap = 0.0L;
+        for(std::size_t i = 0; i < ap6.Size(); ++i){
+            if(!same_bits(lx4[i], ap6.ln_r_meter_[i] - ln_bohr_m)) from_lnr = false;
+            const LD via_r = std::log(ap6.r_meter_[i]) - ln_bohr_m;
+            const LD d = std::fabs(lx4[i] - via_r);
+            if(!(d <= gap)) gap = d;
+        }
+        std::printf("      V5 max |ln_r path - log(r) path| = %.6Lg\n", gap);
+        check(from_lnr && gap >= 1.0e-6L,
+              "V5d the conversion goes through ln_r_meter_, not through r_meter_");
+    }
+    // [ORIG] static void testV5()
+    // [ORIG] {
+    // [ORIG] ThAPotential ap;
+    // [ORIG] const LD bohr_m = kBohrToAngst * 1.0e-10L;
+    // [ORIG] ap.r_meter_ .push_back(bohr_m);          // ちょうど 1 Bohr
+    // [ORIG] // [ORIG] ap.r_m_ .push_back(bohr_m);          // ちょうど 1 Bohr
+    // [ORIG] ap.ln_r_meter_.push_back(std::log(bohr_m));
+    // [ORIG] // [ORIG] ap.ln_r_.push_back(std::log(bohr_m));
+    // [ORIG] ap.V_eV_.push_back(-kHartreeToEV);   // ちょうど -1 Hartree
+    // [ORIG] ap.r_meter_ .push_back(2.0L * bohr_m);
+    // [ORIG] // [ORIG] ap.r_m_ .push_back(2.0L * bohr_m);
+    // [ORIG] ap.ln_r_meter_.push_back(std::log(2.0L * bohr_m));
+    // [ORIG] // [ORIG] ap.ln_r_.push_back(std::log(2.0L * bohr_m));
+    // [ORIG] ap.V_eV_.push_back(-0.5L * kHartreeToEV);
+    // [ORIG]
+    // [ORIG] std::vector<LD> rb, vh;
+    // [ORIG] ap.ToAtomicUnits(rb, vh);
+    // [ORIG] std::printf("      V5 r_bohr = %.17Lg, %.17Lg   V_hartree = %.17Lg, %.17Lg\n",
+    // [ORIG] rb[0], rb[1], vh[0], vh[1]);
+    // [ORIG] const bool known = same_bits(rb[0], 1.0L) && same_bits(rb[1], 2.0L)
+    // [ORIG] && same_bits(vh[0], -1.0L) && same_bits(vh[1], -0.5L);
+    // [ORIG] check(known, "V5a conversion matches the known values exactly");
+    // [ORIG]
+    // [ORIG] // 往復。r_m -> r_bohr -> r_m。
+    // [ORIG] {
+    // [ORIG] ThAPotential src = make_table(101);
+    // [ORIG] std::vector<LD> rb2, vh2;
+    // [ORIG] src.ToAtomicUnits(rb2, vh2);
+    // [ORIG] LD worst = 0.0L;
+    // [ORIG] for(std::size_t i = 0; i < src.Size(); ++i){
+    // [ORIG] const LD back = rb2[i] * bohr_m;
+    // [ORIG] const LD rel  = std::fabs(back - src.r_meter_[i]) / std::fabs(src.r_meter_[i]);
+    // [ORIG] // [ORIG] const LD rel  = std::fabs(back - src.r_m_[i]) / std::fabs(src.r_m_[i]);
+    // [ORIG] if(!(rel <= worst)) worst = rel;
+    // [ORIG] }
+    // [ORIG] std::printf("      V5 max |r -> bohr -> r| relative = %.6Lg\n", worst);
+    // [ORIG] check(worst <= 1.0e-19L, "V5b the unit round trip is within 1e-19 relative");
+    // [ORIG] }
+    // [ORIG] }
 }
 
 // =====================================================================
@@ -610,8 +736,10 @@ static void testV5()
 static void round_table(ThAPotential &ap, int d)
 {
     for(std::size_t i = 0; i < ap.Size(); ++i){
-        ap.ln_r_[i] = round_sig(ap.ln_r_[i], d);
-        ap.r_m_ [i] = round_sig(ap.r_m_ [i], d);
+        ap.ln_r_meter_[i] = round_sig(ap.ln_r_meter_[i], d);
+        // [ORIG] ap.ln_r_[i] = round_sig(ap.ln_r_[i], d);
+        ap.r_meter_ [i] = round_sig(ap.r_meter_ [i], d);
+        // [ORIG] ap.r_m_ [i] = round_sig(ap.r_m_ [i], d);
     }
 }
 
@@ -750,7 +878,8 @@ static void testV7()
 /*!
  * \brief 端点を返すアクセサと IsReady を固定する。
  *
- * GetEdgeLnR_m はマフィンティン境界の ln r を返し、S3 の接続点として消費される。
+ * GetEdgeLnR_meter はマフィンティン境界の ln r を返し、S3 の接続点として消費される。
+ * [ORIG] GetEdgeLnR_m はマフィンティン境界の ln r を返し、S3 の接続点として消費される。
  * 両端の取り違えは数値を静かにずらすので、末尾と一致することと先頭と一致しないことを
  * 同時に見る。ln r は単調増加なのでこの2条件で back() と front() を区別できる。
  * 空の数表に対する送出は V3a と V3c にある。
@@ -760,12 +889,18 @@ static void testV8()
     ThAPotential ap = make_table(11);
     const std::size_t n = ap.Size();
     std::printf("      V8 n=%d ln_r front=%.17Lg back=%.17Lg edge=%.17Lg\n",
-                (int)n, ap.ln_r_[0], ap.ln_r_[n-1], ap.GetEdgeLnR_m());
-    check(same_bits(ap.GetEdgeLnR_m(), ap.ln_r_[n-1])
-       && !same_bits(ap.GetEdgeLnR_m(), ap.ln_r_[0])
-       && same_bits(ap.GetEdgeR_m(),  ap.r_m_[n-1])
-       && !same_bits(ap.GetEdgeR_m(),  ap.r_m_[0]),
-          "V8a GetEdgeR_m and GetEdgeLnR_m return the last point");
+                (int)n, ap.ln_r_meter_[0], ap.ln_r_meter_[n-1], ap.GetEdgeLnR_meter());
+                // [ORIG] (int)n, ap.ln_r_[0], ap.ln_r_[n-1], ap.GetEdgeLnR_m());
+    check(same_bits(ap.GetEdgeLnR_meter(), ap.ln_r_meter_[n-1])
+    // [ORIG] check(same_bits(ap.GetEdgeLnR_m(), ap.ln_r_[n-1])
+       && !same_bits(ap.GetEdgeLnR_meter(), ap.ln_r_meter_[0])
+       // [ORIG] && !same_bits(ap.GetEdgeLnR_m(), ap.ln_r_[0])
+       && same_bits(ap.GetEdgeR_meter(),  ap.r_meter_[n-1])
+       // [ORIG] && same_bits(ap.GetEdgeR_m(),  ap.r_m_[n-1])
+       && !same_bits(ap.GetEdgeR_meter(),  ap.r_meter_[0]),
+       // [ORIG] && !same_bits(ap.GetEdgeR_m(),  ap.r_m_[0]),
+          "V8a GetEdgeR_meter and GetEdgeLnR_meter return the last point");
+          // [ORIG] "V8a GetEdgeR_m and GetEdgeLnR_m return the last point");
 
     ThAPotential empty;
     check(!empty.IsReady() && empty.Size() == 0
@@ -780,9 +915,66 @@ static void testV8()
         check(!dst.IsReady(), "V8c a fresh instance is not ready");
         dst.LoadFromFile(path);
         check(dst.IsReady()
-           && same_bits(dst.GetEdgeLnR_m(), ap.GetEdgeLnR_m())
-           && same_bits(dst.GetEdgeR_m(),   ap.GetEdgeR_m()),
+           && same_bits(dst.GetEdgeLnR_meter(), ap.GetEdgeLnR_meter())
+           // [ORIG] && same_bits(dst.GetEdgeLnR_m(), ap.GetEdgeLnR_m())
+           && same_bits(dst.GetEdgeR_meter(),   ap.GetEdgeR_meter()),
+           // [ORIG] && same_bits(dst.GetEdgeR_m(),   ap.GetEdgeR_m()),
               "V8d the edge survives a round trip");
+    }
+}
+
+// =====================================================================
+// V9: ThAtomicPotential への橋渡し
+// =====================================================================
+/*!
+ * \brief ToAtomicUnits が返す ln r 格子が計算層でそのまま使えることを見る。
+ *
+ * 入出力層 (meter / eV) から計算層 (Bohr / Hartree) へ渡す唯一の経路である。
+ * 定数差だけで作っているので、ThCubicSpline の等間隔判定が meter 基準のときと
+ * 同じ結果になることを確かめる。判定が落ちると S2b で入れた O(1) 区間索引が効かない。
+ */
+static void testV9()
+{
+    ThAPotential ap = make_table(1409);
+
+    std::vector<LD> lx, vh;
+    ap.ToAtomicUnits(lx, vh);
+
+    // 入出力層側の判定 (meter 基準) と、換算後の格子を張ったスプラインの判定を比べる。
+    ThCubicSpline sp;
+    sp.BuildNotAKnot(lx, vh);
+    std::printf("      V9 uniform: meter=%d bohr=%d   step=%.10Lg\n",
+                (int)ap.IsUniformLnRGrid(), (int)sp.IsUniformGrid(), sp.UniformStep());
+    check(ap.IsUniformLnRGrid() && sp.IsUniformGrid(),
+          "V9a the converted ln r grid is still judged uniform");
+
+    // 計算層が受理し、マフィンティン境界まで評価できること。
+    {
+        ThAtomicPotential pot;
+        const LD ln_a_bohr = lx.back();
+        pot.InitFromLnRGrid(lx, vh, ln_a_bohr, 29);
+        const bool ok = (pot.mode_ == ThAtomicPotential::kSplineLnRV)
+                     && (pot.ln_r_bohr_.size() == lx.size())
+                     && same_bits(pot.ln_a_bohr_, ln_a_bohr)
+                     && std::isfinite(pot.GetVFromLnR_hartree(lx[0]))
+                     && std::isfinite(pot.GetVFromLnR_hartree(lx[lx.size()/2]));
+        std::printf("      V9 V(mid) = %.10Lg Hartree   a = %.10Lg Bohr\n",
+                    pot.GetVFromLnR_hartree(lx[lx.size()/2]), pot.a_bohr_);
+        check(ok, "V9b InitFromLnRGrid accepts the converted table");
+    }
+
+    // 節点では P/r が数表の V に戻る。両層が同じ数を指していることの確認である。
+    {
+        ThAtomicPotential pot;
+        pot.InitFromLnRGrid(lx, vh, lx.back(), 29);
+        LD worst = 0.0L;
+        for(std::size_t i = 1; i + 1 < lx.size(); ++i){
+            const LD got = pot.GetVFromLnR_hartree(lx[i]);
+            const LD rel = std::fabs(got - vh[i]) / std::fabs(vh[i]);
+            if(!(rel <= worst)) worst = rel;
+        }
+        std::printf("      V9 max |V(node) - V_table| / |V_table| = %.6Lg\n", worst);
+        check(worst <= 1.0e-16L, "V9c the spline reproduces the table at the nodes");
     }
 }
 
@@ -797,6 +989,7 @@ int main()
     testV6();
     testV7();
     testV8();
+    testV9();
     std::printf("%s  failures = %d\n", g_fail ? "RESULT FAIL" : "RESULT OK", g_fail);
     return g_fail ? 1 : 0;
 }

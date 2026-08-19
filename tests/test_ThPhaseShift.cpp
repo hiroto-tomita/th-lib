@@ -26,7 +26,8 @@
  *
  * [S4b 2026-08-10 訂正] T3 が置く 2 つの a のうち、S4e で除去した欠陥に対する
  * 回帰の番人は a = 2.00 である。RK4 最終ステップの k4 評価点が a を 1 ulp
- * 超えると ThAtomicPotential::GetV が 0 を返し、2V(a) が重み h/6 のまま
+ * 超えると ThAtomicPotential::GetV_hartree が 0 を返し、2V(a) が重み h/6 のまま
+ * [ORIG]  * 超えると ThAtomicPotential::GetV が 0 を返し、2V(a) が重み h/6 のまま
  * 脱落する。gamma_l に O(h) の項が乗るので、誤差比が設計次数から 2.00 へ落ちる。
  * 帰属の根拠は testT3 の doc に書いた。
  *
@@ -82,8 +83,10 @@ static ThAtomicPotential MakeCoulomb(int Z, LD a)
 /*!
  * \brief 定数ポテンシャル V(r) = -V0 (矩形井戸) を作る。
  *
- * GetV の区分線形補間は定数を厳密に再現するので、補間誤差が入らない。
- * グリッド前端を 1e-12 に取るのは、GetV が r < r_bohr.front() で 0 を返す
+ * GetV_hartree の区分線形補間は定数を厳密に再現するので、補間誤差が入らない。
+ * グリッド前端を 1e-12 に取るのは、GetV_hartree が r < r_bohr_.front() で 0 を返す
+ * [ORIG]  * GetV の区分線形補間は定数を厳密に再現するので、補間誤差が入らない。
+ * [ORIG]  * グリッド前端を 1e-12 に取るのは、GetV が r < r_bohr.front() で 0 を返す
  * ためである。T2 と T3 は r0 を 1e-7 まで下げるので、前端はそれより下に置く。
  */
 static ThAtomicPotential MakeWell(LD a, LD V0)
@@ -91,15 +94,22 @@ static ThAtomicPotential MakeWell(LD a, LD V0)
     const int N = 2000;
     const LD  rmin = 1.0e-12L;
     ThAtomicPotential p;
-    p.Z = 0;
-    p.a_bohr = a;
-    p.r_bohr.resize(static_cast<std::size_t>(N));
-    p.V_hartree.resize(static_cast<std::size_t>(N));
+    p.Z_ = 0;
+    p.a_bohr_ = a;
+    p.ln_a_bohr_ = std::log(a);
+    p.r_bohr_.resize(static_cast<std::size_t>(N));
+    p.V_hartree_.resize(static_cast<std::size_t>(N));
+    // [ORIG]    p.Z = 0;
+    // [ORIG]    p.a_bohr = a;
+    // [ORIG]    p.r_bohr.resize(static_cast<std::size_t>(N));
+    // [ORIG]    p.V_hartree.resize(static_cast<std::size_t>(N));
     const LD step = (a - rmin) / static_cast<LD>(N - 1);
     for(int i = 0; i < N; ++i){
         const std::size_t s = static_cast<std::size_t>(i);
-        p.r_bohr[s]    = rmin + static_cast<LD>(i) * step;
-        p.V_hartree[s] = -V0;
+        p.r_bohr_[s]    = rmin + static_cast<LD>(i) * step;
+        p.V_hartree_[s] = -V0;
+        // [ORIG]        p.r_bohr[s]    = rmin + static_cast<LD>(i) * step;
+        // [ORIG]        p.V_hartree[s] = -V0;
     }
     return p;
 }
@@ -463,7 +473,8 @@ static void testT7()
     }
 
     ThAtomicPotential bad_a = MakeCoulomb(29, 2.0L);
-    bad_a.a_bohr = -1.0L;
+    bad_a.a_bohr_ = -1.0L;
+    // [ORIG]    bad_a.a_bohr = -1.0L;
     int caught = 0, tried = 0, wrong_type = 0;
     for(int path = 0; path < 3; ++path){
         for(int cond = 0; cond < 6; ++cond){

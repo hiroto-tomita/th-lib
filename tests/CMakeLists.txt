@@ -33,6 +33,14 @@ endif()
 
 add_test(NAME ThCubicSpline COMMAND test_ThCubicSpline)
 
+add_executable(test_ThAtomicPotential test_ThAtomicPotential.cpp)
+target_include_directories(test_ThAtomicPotential PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test_ThAtomicPotential PRIVATE -Wall -Wextra)
+endif()
+
+add_test(NAME ThAtomicPotential COMMAND test_ThAtomicPotential)
+
 # ThMapAPotential は th_lib で唯一 tm_lib に依存するヘッダである。XML の木の構築と
 # 走査に TmBarnXml / TmBarnFile を使う。tm_lib の結線は本ターゲットにのみ与え、
 # 上の2つには波及させない。
