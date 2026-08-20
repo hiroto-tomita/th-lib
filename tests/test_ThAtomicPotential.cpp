@@ -2,16 +2,22 @@
  * \file test_ThAtomicPotential.cpp
  * \brief ThAtomicPotential の受け入れ検査。ctest から実行する。
  *
- * 検査関数は8本である。check() の呼び出しはこれより多い。
+ * 検査関数は9本である。check() の呼び出しはこれより多い。
+ * [ORIG] * 検査関数は8本である。check() の呼び出しはこれより多い。
  *
  *   W1 純クーロンでスプライン経路が厳密になること
  *   W2 遮蔽クーロンでの収束次数
- *   W3 線形補間との比較
+ *   W3 S3a-2 で本体から消した r 等間隔の線形補間との比較
  *   W4 端点条件3種の比較
  *   W5 領域外の規約
  *   W6 例外契約
- *   W7 マフィンティン境界の往復
- *   W8 既定経路 (InitCoulomb + kLinearR) の不変
+ *   W7 マフィンティン境界の往復と不変条件 a = exp(ln a)
+ *   W8 InitCoulomb が対数座標の等間隔グリッドで -Z/r を厳密に再現すること
+ *   W9 マフィンティン境界での評価 (S3a の major の回帰)
+ * [ORIG]  * 検査関数は8本である。
+ * [ORIG]  *   W3 線形補間との比較
+ * [ORIG]  *   W7 マフィンティン境界の往復
+ * [ORIG]  *   W8 既定経路 (InitCoulomb + kLinearR) の不変
  *
  * 試験関数の選定が要点である。純クーロン V = -Z/r では P = r V = -Z が定数になり、
  * 3次スプラインが厳密に再現してしまう。収束次数の測定にならないので、W2 以降は
@@ -110,7 +116,8 @@ static LD max_rel_error(const ThAtomicPotential &pot, LD (*f)(LD),
     for(std::size_t s = 0; s < kSample; ++s){
         const LD t   = (static_cast<LD>(s) + 0.5L) / static_cast<LD>(kSample);
         const LD xm  = x0 + (x1 - x0) * t;
-        const LD got = pot.GetVFromLnR_hartree(xm);
+        const LD got = pot.GetPotential_hartree(std::exp(xm));
+// [ORIG] const LD got = pot.GetVFromLnR_hartree(xm);
         const LD ref = f(std::exp(xm));
         const LD rel = std::fabs(got - ref) / std::fabs(ref);
         if(!(rel <= worst)) worst = rel;
@@ -131,7 +138,9 @@ static LD edge_rel_error(const ThAtomicPotential &pot, LD (*f)(LD),
             const LD t   = static_cast<LD>(q) / 8.0L;
             const LD xm  = x[i] + (x[i+1] - x[i]) * t;
             const LD ref = f(std::exp(xm));
-            const LD rel = std::fabs(pot.GetVFromLnR_hartree(xm) - ref) / std::fabs(ref);
+            const LD rel = std::fabs(pot.GetPotential_hartree(std::exp(xm)) - ref)
+                         / std::fabs(ref);
+// [ORIG] const LD rel = std::fabs(pot.GetVFromLnR_hartree(xm) - ref) / std::fabs(ref);
             if(!(rel <= worst)) worst = rel;
         }
     }
@@ -155,7 +164,8 @@ static void testW1()
         std::vector<LD> x, v;
         make_grid(nn[q], v_coulomb, x, v);
         ThAtomicPotential pot;
-        pot.InitFromLnRGrid(x, v, x.back(), 29);
+        pot.InitParamsFromGrid(x, v, x.back(), 29);
+// [ORIG] pot.InitFromLnRGrid(x, v, x.back(), 29);
         const LD w = max_rel_error(pot, v_coulomb);
         std::printf("      W1 n=%4d  max rel err = %.6Lg\n", (int)nn[q], w);
         if(!(w <= worst_all)) worst_all = w;
@@ -167,7 +177,8 @@ static void testW1()
         std::vector<LD> x, v;
         make_grid(33, v_coulomb, x, v);
         ThAtomicPotential pot;
-        pot.InitFromLnRGrid(x, v, x.back(), 29);
+        pot.InitParamsFromGrid(x, v, x.back(), 29);
+// [ORIG] pot.InitFromLnRGrid(x, v, x.back(), 29);
         LD worst = 0.0L;
         for(std::size_t i = 0; i + 1 < x.size(); ++i){
             const LD xm = 0.5L * (x[i] + x[i+1]);
@@ -198,7 +209,8 @@ static void testW2()
         std::vector<LD> x, v;
         make_grid(nn[q], v_yukawa, x, v);
         ThAtomicPotential pot;
-        pot.InitFromLnRGrid(x, v, x.back(), 29);
+        pot.InitParamsFromGrid(x, v, x.back(), 29);
+// [ORIG] pot.InitFromLnRGrid(x, v, x.back(), 29);
         err[q] = max_rel_error(pot, v_yukawa);
         h[q]   = span / static_cast<LD>(nn[q] - 1);
     }
@@ -227,59 +239,133 @@ static void testW2()
 }
 
 // =====================================================================
-// W3: 線形補間との比較
+// W3: S3a-2 で本体から消した r 等間隔の線形補間との比較
+// [ORIG] // W3: 線形補間との比較
 // =====================================================================
 /*!
- * \brief 同じ数表に対する2方式の誤差を測る。
+ * \brief 同じ点数の数表に対する2方式の誤差を測る。
+ * [ORIG] * \brief 同じ数表に対する2方式の誤差を測る。
  *
- * InitFromLnRGrid は r_bohr_ と V_hartree_ にも同じ点を入れるので、mode_ を
- * 差し替えるだけで同一データに対する線形補間になる。格子は ln r 等間隔なので、
- * 線形補間から見ると原点近傍が密で外側が粗い格子である。
+ * S3a-2 で r 等間隔の区分線形補間を本体から消したので、比較対象は検査側が持つ。
+ * lin_eval と make_grid_r が消した経路の再実装である。
+ * [ORIG] * InitFromLnRGrid は r_bohr_ と V_hartree_ にも同じ点を入れるので、mode_ を
+ * [ORIG] * 差し替えるだけで同一データに対する線形補間になる。格子は ln r 等間隔なので、
+ * [ORIG] * 線形補間から見ると原点近傍が密で外側が粗い格子である。
  *
- * あわせて InitCoulomb の既定の格子 (r 等間隔) での線形補間の誤差も測る。
- * ヘッダのdocが挙げている第1区間の中点の値を実測で確かめる。
+ * 標本点は max_rel_error と同じ 1024 点で、格子に依存しない。
+ * あわせて、消した経路が r 等間隔のクーロン格子の第1区間で真値の何倍を返して
+ * いたかを実測する。ThAtomicPotential.h のdocが挙げる 3.3 倍がそれである。
+ * [ORIG] * あわせて InitCoulomb の既定の格子 (r 等間隔) での線形補間の誤差も測る。
+ * [ORIG] * ヘッダのdocが挙げている第1区間の中点の値を実測で確かめる。
  */
+
+//! S3a-2 で本体から消した区分線形補間。比較のため検査側に残す。
+static LD lin_eval(const std::vector<LD> &r, const std::vector<LD> &V, LD a_bohr, LD rq)
+{
+    if(r.empty()) return 0.0L;
+    if(rq < r.front() || rq > a_bohr) return 0.0L;
+    int lo = 0, hi = static_cast<int>(r.size()) - 1;
+    while(hi - lo > 1){
+        int mid = (lo + hi) / 2;
+        if(r[mid] <= rq) lo = mid;
+        else             hi = mid;
+    }
+    const LD dr = r[hi] - r[lo];
+    if(dr <= 0.0L) return V[lo];
+    const LD t = (rq - r[lo]) / dr;
+    return V[lo]*(1.0L-t) + V[hi]*t;
+}
+
+//! r 等間隔の格子。消した経路が使っていた格子である。
+static void make_grid_r(std::size_t n, LD (*f)(LD),
+                        std::vector<LD> &out_r, std::vector<LD> &out_v,
+                        LD r_min = 1.0e-4L, LD r_max = 2.0L)
+{
+    out_r.assign(n, 0.0L);
+    out_v.assign(n, 0.0L);
+    const LD h = (r_max - r_min) / static_cast<LD>(n - 1);
+    for(std::size_t i = 0; i < n; ++i){
+        out_r[i] = r_min + h * static_cast<LD>(i);
+        out_v[i] = f(out_r[i]);
+    }
+}
+
 static void testW3()
 {
     std::vector<LD> x, v;
     make_grid(129, v_yukawa, x, v);
-
     ThAtomicPotential pot;
-    pot.InitFromLnRGrid(x, v, x.back(), 29);
+    pot.InitParamsFromGrid(x, v, x.back(), 29);
+// [ORIG] pot.InitFromLnRGrid(x, v, x.back(), 29);
     const LD e_spline = max_rel_error(pot, v_yukawa);
 
-    // 同じ点を線形補間で評価する。
-    ThAtomicPotential lin = pot;
-    lin.mode_ = ThAtomicPotential::kLinearR;
+    // 同じ点数の r 等間隔格子 + 区分線形補間。同じ標本点で測る。
+    std::vector<LD> r, vr;
+    make_grid_r(129, v_yukawa, r, vr);
+    const LD x0 = std::log(1.0e-4L);
+    const LD x1 = std::log(2.0L);
+// [ORIG] // 同じ点を線形補間で評価する。
+// [ORIG] ThAtomicPotential lin = pot;
+// [ORIG] lin.mode_ = ThAtomicPotential::kLinearR;
     LD e_linear = 0.0L;
-    LD e_linear_inner = 0.0L;   // 内側の1割の区間だけ
-    const std::size_t inner = x.size() / 10;
-    for(std::size_t i = 0; i + 1 < x.size(); ++i){
-        const LD rm  = 0.5L * (std::exp(x[i]) + std::exp(x[i+1]));
-        const LD got = lin.GetV_hartree(rm);
-        const LD ref = v_yukawa(rm);
+    for(std::size_t q = 0; q < kSample; ++q){
+        const LD t   = (static_cast<LD>(q) + 0.5L) / static_cast<LD>(kSample);
+        const LD rq  = std::exp(x0 + (x1 - x0) * t);
+        const LD got = lin_eval(r, vr, 2.0L, rq);
+        const LD ref = v_yukawa(rq);
+// [ORIG] LD e_linear_inner = 0.0L;   // 内側の1割の区間だけ
+// [ORIG] const std::size_t inner = x.size() / 10;
+// [ORIG] for(std::size_t i = 0; i + 1 < x.size(); ++i){
+// [ORIG] const LD rm  = 0.5L * (std::exp(x[i]) + std::exp(x[i+1]));
+// [ORIG] const LD got = lin.GetV_hartree(rm);
+// [ORIG] const LD ref = v_yukawa(rm);
         const LD rel = std::fabs(got - ref) / std::fabs(ref);
+// [ORIG] if(i < inner && !(rel <= e_linear_inner)) e_linear_inner = rel;
         if(!(rel <= e_linear)) e_linear = rel;
-        if(i < inner && !(rel <= e_linear_inner)) e_linear_inner = rel;
     }
-    std::printf("      W3 n=129  spline = %.6Lg  linear = %.6Lg  linear(inner 10%%) = %.6Lg\n",
-                e_spline, e_linear, e_linear_inner);
-    check(e_spline < e_linear, "W3a the spline path beats the linear path on the same table");
+    std::printf("      W3 n=129  ln r spline = %.6Lg   r linear = %.6Lg   gain = %.4Lg x\n",
+                e_spline, e_linear, e_linear / e_spline);
+    check(e_spline < e_linear,
+          "W3a the ln r spline beats the retired r linear path at equal storage");
+// [ORIG] std::printf("      W3 n=129  spline = %.6Lg  linear = %.6Lg  linear(inner 10%%) = %.6Lg\n",
+// [ORIG] e_spline, e_linear, e_linear_inner);
+// [ORIG] check(e_spline < e_linear, "W3a the spline path beats the linear path on the same table");
 
-    // InitCoulomb の既定の格子。ヘッダのdocが挙げる第1区間の中点。
+    // 消した経路が r 等間隔のクーロン格子の第1区間で返していた値。
+// [ORIG] // InitCoulomb の既定の格子。ヘッダのdocが挙げる第1区間の中点。
     {
-        ThAtomicPotential cp;
-        cp.InitCoulomb(29, 2.0L);            // r0 = 1e-4、N = 2000
-        const LD r0 = cp.r_bohr_[0];
-        const LD r1 = cp.r_bohr_[1];
-        const LD rm = 0.5L * (r0 + r1);
-        const LD got = cp.GetV_hartree(rm);
+        std::vector<LD> rc, vc;
+        make_grid_r(2000, v_coulomb, rc, vc);   // r0 = 1e-4、a = 2、N = 2000
+        const LD rm  = 0.5L * (rc[0] + rc[1]);
+        const LD got = lin_eval(rc, vc, 2.0L, rm);
+// [ORIG] cp.InitCoulomb(29, 2.0L);            // r0 = 1e-4、N = 2000
+// [ORIG] const LD r0 = cp.r_bohr_[0];
+// [ORIG] const LD r1 = cp.r_bohr_[1];
+// [ORIG] const LD rm = 0.5L * (r0 + r1);
+// [ORIG] const LD got = cp.GetV_hartree(rm);
         const LD ref = v_coulomb(rm);
-        std::printf("      W3 InitCoulomb r[0] = %.6Lg  r[1] = %.6Lg  mid = %.6Lg\n", r0, r1, rm);
+        std::printf("      W3 r-equispaced Coulomb: r[0] = %.6Lg  r[1] = %.6Lg  mid = %.6Lg\n",
+                    rc[0], rc[1], rm);
+// [ORIG] std::printf("      W3 InitCoulomb r[0] = %.6Lg  r[1] = %.6Lg  mid = %.6Lg\n", r0, r1, rm);
         std::printf("      W3 linear = %.6Lg  true = %.6Lg  ratio = %.4Lf\n",
                     got, ref, got / ref);
         check(got / ref >= 3.0L && got / ref <= 3.5L,
-              "W3b the linear path overshoots by ~3.3x in the first interval");
+              "W3b the retired path overshot by ~3.3x in the first interval");
+    }
+
+    // 同じ格子を対数座標で張れば厳密になる。
+    {
+        ThAtomicPotential cp;
+        cp.InitCoulomb(29, 2.0L);
+        const LD xm  = 0.5L * (cp.ln_r_bohr_[0] + cp.ln_r_bohr_[1]);
+        const LD rm  = std::exp(xm);
+        const LD got = cp.GetPotential_hartree(rm);
+        const LD ref = v_coulomb(rm);
+        std::printf("      W3 InitCoulomb (ln r): mid = %.6Lg  got = %.6Lg  true = %.6Lg\n",
+                    rm, got, ref);
+        check(std::fabs((got - ref) / ref) <= 1.0e-18L,
+              "W3c InitCoulomb is exact in the same interval");
+// [ORIG] "W3b the linear path overshoots by ~3.3x in the first interval");
     }
 }
 
@@ -290,7 +376,8 @@ static void testW3()
  * \brief 全域と端近傍の最大相対誤差を出して既定の根拠を残す。
  *
  * dP/dx = P + r^2 V' である。芯で V ~ -Z/r なら内側は 0 へ、境界で V'(a) ~ 0 なら
- * 外側は P(a) へ収束する。InitFromLnRGrid の kClamped はこの2つを端の1階微分として
+ * 外側は P(a) へ収束する。InitParamsFromGrid の kClamped はこの2つを端の1階微分として
+ * [ORIG] * 外側は P(a) へ収束する。InitFromLnRGrid の kClamped はこの2つを端の1階微分として
  * 与える。
  *
  * 試験関数の遮蔽クーロン (lambda = 1、a = 2 Bohr) は外端で平坦になっていない。
@@ -316,7 +403,8 @@ static void testW4()
     LD all[3], edge[3];
     for(int q = 0; q < 3; ++q){
         ThAtomicPotential pot;
-        pot.InitFromLnRGrid(x, v, x.back(), 29, ends[q]);
+        pot.InitParamsFromGrid(x, v, x.back(), 29, ends[q]);
+// [ORIG] pot.InitFromLnRGrid(x, v, x.back(), 29, ends[q]);
         all[q]  = max_rel_error(pot, v_yukawa);
         edge[q] = edge_rel_error(pot, v_yukawa, x);
         std::printf("      W4 %-12s all = %.6Lg   edge = %.6Lg\n", names[q], all[q], edge[q]);
@@ -334,35 +422,59 @@ static void testW4()
 // =====================================================================
 // W5: 領域外の規約
 // =====================================================================
+/*!
+ * \brief 規約は1本である。S3a-2 で線形経路を畳んだので方式による分岐は無い。
+ *
+ *   r <= 0、または x < x_0    V_hartree_.front()
+ *   r > a_bohr_               0
+ *   r = a_bohr_               真値 (0 ではない)
+ */
 static void testW5()
 {
     std::vector<LD> x, v;
     make_grid(33, v_yukawa, x, v);
     ThAtomicPotential pot;
-    pot.InitFromLnRGrid(x, v, x.back(), 29);
+    pot.InitParamsFromGrid(x, v, x.back(), 29);
 
-    const LD inner = pot.GetVFromLnR_hartree(x.front() - 1.0L);
-    const LD outer = pot.GetVFromLnR_hartree(x.back());
-    const LD far   = pot.GetVFromLnR_hartree(x.back() + 1.0L);
-    std::printf("      W5 spline: inner = %.6Lg (V0 = %.6Lg)  at edge = %.6Lg  beyond = %.6Lg\n",
-                inner, v.front(), outer, far);
-    check(same_bits(inner, v.front()) && outer == 0.0L && far == 0.0L,
-          "W5a the spline path returns V0 inside and 0 outside");
+    const LD a      = pot.a_bohr_;
+    const LD inner  = pot.GetPotential_hartree(std::exp(x.front()) * 0.5L);
+    const LD at_a   = pot.GetPotential_hartree(a);
+    const LD beyond = pot.GetPotential_hartree(a * 2.0L);
+    std::printf("      W5 inner = %.6Lg (V0 = %.6Lg)  at a = %.6Lg  beyond = %.6Lg\n",
+                inner, v.front(), at_a, beyond);
+    check(same_bits(inner, v.front()) && beyond == 0.0L,
+          "W5a V0 inside the core and 0 outside the muffin tin");
 
-    // r <= 0 も芯の内側として扱う。
-    check(same_bits(pot.GetV_hartree(-1.0L), v.front())
-       && same_bits(pot.GetV_hartree(0.0L),  v.front()),
+    // r <= 0 も芯の内側として扱う。ln が定義できないためである。
+    check(same_bits(pot.GetPotential_hartree(-1.0L), v.front())
+       && same_bits(pot.GetPotential_hartree(0.0L),  v.front()),
+// [ORIG] pot.InitFromLnRGrid(x, v, x.back(), 29);
+// [ORIG] const LD inner = pot.GetVFromLnR_hartree(x.front() - 1.0L);
+// [ORIG] const LD outer = pot.GetVFromLnR_hartree(x.back());
+// [ORIG] const LD far   = pot.GetVFromLnR_hartree(x.back() + 1.0L);
+// [ORIG] std::printf("      W5 spline: inner = %.6Lg (V0 = %.6Lg)  at edge = %.6Lg  beyond = %.6Lg\n",
+// [ORIG] inner, v.front(), outer, far);
+// [ORIG] check(same_bits(inner, v.front()) && outer == 0.0L && far == 0.0L,
+// [ORIG] "W5a the spline path returns V0 inside and 0 outside");
+// [ORIG] // r <= 0 も芯の内側として扱う。
+// [ORIG] check(same_bits(pot.GetV_hartree(-1.0L), v.front())
+// [ORIG] && same_bits(pot.GetV_hartree(0.0L),  v.front()),
           "W5b r <= 0 is treated as the inside of the core");
 
-    // 線形経路の規約は従来のまま。内側も外側も 0 を返す。
+    // 境界そのものは領域外ではない。S3a はここで 0 を返していた。
+// [ORIG] // 線形経路の規約は従来のまま。内側も外側も 0 を返す。
     {
-        ThAtomicPotential cp;
-        cp.InitCoulomb(29, 2.0L);
-        const LD below = cp.GetV_hartree(cp.r_bohr_.front() * 0.5L);
-        const LD above = cp.GetV_hartree(cp.a_bohr_ * 2.0L);
-        std::printf("      W5 linear: below = %.6Lg  above = %.6Lg\n", below, above);
-        check(below == 0.0L && above == 0.0L,
-              "W5c the linear path still returns 0 on both sides");
+        const LD ref = v_yukawa(a);
+        const LD rel = std::fabs((at_a - ref) / ref);
+        std::printf("      W5 at a: got = %.17Lg  true = %.17Lg  rel = %.6Lg\n",
+                    at_a, ref, rel);
+        check(at_a != 0.0L && rel <= 1.0e-18L,
+              "W5c r = a returns the true value, not 0");
+// [ORIG] const LD below = cp.GetV_hartree(cp.r_bohr_.front() * 0.5L);
+// [ORIG] const LD above = cp.GetV_hartree(cp.a_bohr_ * 2.0L);
+// [ORIG] std::printf("      W5 linear: below = %.6Lg  above = %.6Lg\n", below, above);
+// [ORIG] check(below == 0.0L && above == 0.0L,
+// [ORIG] "W5c the linear path still returns 0 on both sides");
     }
 }
 
@@ -392,7 +504,8 @@ static void body_too_few()
     std::vector<LD> x, v;
     make_grid(3, v_yukawa, x, v);
     ThAtomicPotential p;
-    p.InitFromLnRGrid(x, v, x.back(), 29);
+    p.InitParamsFromGrid(x, v, x.back(), 29);
+// [ORIG] p.InitFromLnRGrid(x, v, x.back(), 29);
 }
 static void body_size_gap()
 {
@@ -400,7 +513,8 @@ static void body_size_gap()
     make_grid(9, v_yukawa, x, v);
     v.pop_back();
     ThAtomicPotential p;
-    p.InitFromLnRGrid(x, v, x.back(), 29);
+    p.InitParamsFromGrid(x, v, x.back(), 29);
+// [ORIG] p.InitFromLnRGrid(x, v, x.back(), 29);
 }
 static void body_not_increasing()
 {
@@ -408,7 +522,8 @@ static void body_not_increasing()
     make_grid(9, v_yukawa, x, v);
     const LD t = x[3]; x[3] = x[4]; x[4] = t;
     ThAtomicPotential p;
-    p.InitFromLnRGrid(x, v, x.back(), 29);
+    p.InitParamsFromGrid(x, v, x.back(), 29);
+// [ORIG] p.InitFromLnRGrid(x, v, x.back(), 29);
 }
 static void body_non_finite()
 {
@@ -416,21 +531,24 @@ static void body_non_finite()
     make_grid(9, v_yukawa, x, v);
     v[4] = std::numeric_limits<LD>::infinity();
     ThAtomicPotential p;
-    p.InitFromLnRGrid(x, v, x.back(), 29);
+    p.InitParamsFromGrid(x, v, x.back(), 29);
+// [ORIG] p.InitFromLnRGrid(x, v, x.back(), 29);
 }
 static void body_edge_out()
 {
     std::vector<LD> x, v;
     make_grid(9, v_yukawa, x, v);
     ThAtomicPotential p;
-    p.InitFromLnRGrid(x, v, x.back() + 1.0L, 29);
+    p.InitParamsFromGrid(x, v, x.back() + 1.0L, 29);
+// [ORIG] p.InitFromLnRGrid(x, v, x.back() + 1.0L, 29);
 }
 static void body_periodic()
 {
     std::vector<LD> x, v;
     make_grid(9, v_yukawa, x, v);
     ThAtomicPotential p;
-    p.InitFromLnRGrid(x, v, x.back(), 29, ThCubicSpline::kPeriodic);
+    p.InitParamsFromGrid(x, v, x.back(), 29, ThCubicSpline::kPeriodic);
+// [ORIG] p.InitFromLnRGrid(x, v, x.back(), 29, ThCubicSpline::kPeriodic);
 }
 
 static void testW6()
@@ -453,21 +571,30 @@ static void testW6()
           "W6b the message identifies which check fired");
 
     /*
-     * 送出元が InitFromLnRGrid であること。
+     * 送出元が InitParamsFromGrid であること。
+ * [ORIG] * 送出元が InitFromLnRGrid であること。
      *
      * 節点の狭義単調増加は ThCubicSpline::_build も検査しており、そちらの
      * メッセージも "in_x is not strictly increasing" を含む。したがって
-     * InitFromLnRGrid 側の検査を外しても型もメッセージの一部も変わらない。
+     * InitParamsFromGrid 側の検査を外しても型もメッセージの一部も変わらない。
+ * [ORIG] * InitFromLnRGrid 側の検査を外しても型もメッセージの一部も変わらない。
      * 違うのは帰属である。呼び出し側が渡したのは in_x ではなく ln_r_bohr なので、
      * 自分が呼んだ関数の名前が出ることを契約とする。
      */
-    check(throws_with(body_too_few,        "ThAtomicPotential::InitFromLnRGrid")
-       && throws_with(body_size_gap,       "ThAtomicPotential::InitFromLnRGrid")
-       && throws_with(body_not_increasing, "ThAtomicPotential::InitFromLnRGrid")
-       && throws_with(body_non_finite,     "ThAtomicPotential::InitFromLnRGrid")
-       && throws_with(body_edge_out,       "ThAtomicPotential::InitFromLnRGrid")
-       && throws_with(body_periodic,       "ThAtomicPotential::InitFromLnRGrid"),
-          "W6d the message names InitFromLnRGrid, not the spline it delegates to");
+    check(throws_with(body_too_few,        "ThAtomicPotential::InitParamsFromGrid")
+       && throws_with(body_size_gap,       "ThAtomicPotential::InitParamsFromGrid")
+       && throws_with(body_not_increasing, "ThAtomicPotential::InitParamsFromGrid")
+       && throws_with(body_non_finite,     "ThAtomicPotential::InitParamsFromGrid")
+       && throws_with(body_edge_out,       "ThAtomicPotential::InitParamsFromGrid")
+       && throws_with(body_periodic,       "ThAtomicPotential::InitParamsFromGrid"),
+          "W6d the message names InitParamsFromGrid, not the spline it delegates to");
+// [ORIG] check(throws_with(body_too_few,        "ThAtomicPotential::InitFromLnRGrid")
+// [ORIG] && throws_with(body_size_gap,       "ThAtomicPotential::InitFromLnRGrid")
+// [ORIG] && throws_with(body_not_increasing, "ThAtomicPotential::InitFromLnRGrid")
+// [ORIG] && throws_with(body_non_finite,     "ThAtomicPotential::InitFromLnRGrid")
+// [ORIG] && throws_with(body_edge_out,       "ThAtomicPotential::InitFromLnRGrid")
+// [ORIG] && throws_with(body_periodic,       "ThAtomicPotential::InitFromLnRGrid"),
+// [ORIG] "W6d the message names InitFromLnRGrid, not the spline it delegates to");
 
     // 既存の InitCoulomb の契約も変わっていないこと。
     {
@@ -483,8 +610,17 @@ static void testW6()
 }
 
 // =====================================================================
-// W7: マフィンティン境界の往復
+// W7: マフィンティン境界の往復と不変条件 a = exp(ln a)
+// [ORIG] // W7: マフィンティン境界の往復
 // =====================================================================
+/*!
+ * \brief a_bohr_ == std::exp(ln_a_bohr_) が全ビットで成り立つこと。
+ *
+ * ThPhaseShift は最終ステップの右端を x_a に固定し、_deriv が exp(x_a) を作って
+ * GetPotential_hartree に渡す。a_bohr_ を別経路で持つと exp(x_a) が a_bohr_ を
+ * 1 ulp 超えて 0 が返り、2V(a) が k4 の重み h/6 のまま脱落する。
+ * 3つの初期化経路すべてで固定する。
+ */
 static void testW7()
 {
     std::vector<LD> x, v;
@@ -493,91 +629,205 @@ static void testW7()
     // ln a を格子の途中に置く。最終点である必要はない。
     const LD ln_a = x[20];
     ThAtomicPotential pot;
-    pot.InitFromLnRGrid(x, v, ln_a, 29);
+    pot.InitParamsFromGrid(x, v, ln_a, 29);
+// [ORIG] pot.InitFromLnRGrid(x, v, ln_a, 29);
     std::printf("      W7 ln_a = %.17Lg  a = %.17Lg  exp(ln_a) = %.17Lg\n",
                 pot.ln_a_bohr_, pot.a_bohr_, std::exp(ln_a));
     check(same_bits(pot.ln_a_bohr_, ln_a) && same_bits(pot.a_bohr_, std::exp(ln_a)),
-          "W7a InitFromLnRGrid keeps ln_a and derives a = exp(ln_a)");
-    check(pot.mode_ == ThAtomicPotential::kSplineLnRV
-       && pot.Z_ == 29
+          "W7a InitParamsFromGrid keeps ln_a and derives a = exp(ln_a)");
+    check(pot.Z_ == 29
+// [ORIG] "W7a InitFromLnRGrid keeps ln_a and derives a = exp(ln_a)");
+// [ORIG] check(pot.mode_ == ThAtomicPotential::kSplineLnRV
+// [ORIG] && pot.Z_ == 29
        && pot.ln_r_bohr_.size() == x.size()
-       && pot.r_bohr_.size() == x.size(),
+       && pot.r_bohr_.size() == x.size()
+       && pot.V_hartree_.size() == x.size(),
+// [ORIG] && pot.r_bohr_.size() == x.size(),
           "W7b the members are filled consistently");
 
-    // InitCoulomb 経路でも両方が埋まること。
+    // InitCoulomb 経路。a は引数ではなく exp(ln a) から導く。
+// [ORIG] // InitCoulomb 経路でも両方が埋まること。
     {
         ThAtomicPotential cp;
         cp.InitCoulomb(29, 2.0L);
-        std::printf("      W7 InitCoulomb a = %.17Lg  ln_a = %.17Lg  log(a) = %.17Lg\n",
-                    cp.a_bohr_, cp.ln_a_bohr_, std::log(2.0L));
-        check(same_bits(cp.a_bohr_, 2.0L)
-           && same_bits(cp.ln_a_bohr_, std::log(2.0L))
-           && cp.mode_ == ThAtomicPotential::kLinearR
-           && cp.ln_r_bohr_.empty(),
-              "W7c InitCoulomb fills ln_a_bohr_ and stays on the linear path");
+        std::printf("      W7 InitCoulomb a = %.17Lg  ln_a = %.17Lg  exp(ln_a) = %.17Lg"
+                    "  a - 2 = %.6Lg\n",
+                    cp.a_bohr_, cp.ln_a_bohr_, std::exp(cp.ln_a_bohr_), cp.a_bohr_ - 2.0L);
+        check(same_bits(cp.ln_a_bohr_, std::log(2.0L))
+           && same_bits(cp.a_bohr_, std::exp(cp.ln_a_bohr_))
+           && cp.ln_r_bohr_.size() == 2000,
+              "W7c InitCoulomb derives a from ln a on a log grid");
+    }
+
+    // 既定構築でも不変条件が成り立つ。
+    {
+        ThAtomicPotential d;
+        check(same_bits(d.a_bohr_, std::exp(d.ln_a_bohr_)),
+              "W7d the default-constructed object keeps a == exp(ln a)");
+// [ORIG] std::printf("      W7 InitCoulomb a = %.17Lg  ln_a = %.17Lg  log(a) = %.17Lg\n",
+// [ORIG] cp.a_bohr_, cp.ln_a_bohr_, std::log(2.0L));
+// [ORIG] check(same_bits(cp.a_bohr_, 2.0L)
+// [ORIG] && same_bits(cp.ln_a_bohr_, std::log(2.0L))
+// [ORIG] && cp.mode_ == ThAtomicPotential::kLinearR
+// [ORIG] && cp.ln_r_bohr_.empty(),
+// [ORIG] "W7c InitCoulomb fills ln_a_bohr_ and stays on the linear path");
+    }
+
+    /*
+     * a を振って走査する。a = 2.0 では exp(log(a)) がたまたま a と全ビット一致
+     * するので、1点だけでは a_bohr_ を引数の値で上書きする変異を素通しする。
+     * 1.00 から 3.00 を 0.05 刻みで見ると 1.60、2.60、2.70、2.85、3.00 の5点で
+     * exp(log(a)) が a を 1 ulp 上回る。上回る向きなので、不変条件が崩れると
+     * ThPhaseShift の最終ステップで r = exp(x_a) が a_bohr_ を超え、V(a) が
+     * 落ちる。
+     */
+    {
+        int cases = 0, broken = 0, roundtrip_differs = 0;
+        for(int ia = 0; ia <= 40; ++ia){
+            const LD a_try = 1.00L + 0.05L * static_cast<LD>(ia);
+            ThAtomicPotential p;
+            p.InitCoulomb(29, a_try);
+            ++cases;
+            if(!same_bits(p.a_bohr_, std::exp(p.ln_a_bohr_))) ++broken;
+            if(!same_bits(std::exp(std::log(a_try)), a_try))  ++roundtrip_differs;
+        }
+        std::printf("      W7 swept %d values of a; invariant broken = %d;"
+                    " exp(log(a)) != a for %d of them\n",
+                    cases, broken, roundtrip_differs);
+        check(cases == 41 && broken == 0 && roundtrip_differs == 5,
+              "W7e the invariant holds for every a, including the 5 where"
+              " exp(log(a)) != a");
     }
 }
 
 // =====================================================================
-// W8: 既定経路の不変
+// W8: InitCoulomb が対数座標の等間隔グリッドで -Z/r を厳密に再現すること
+// [ORIG] // W8: 既定経路の不変
 // =====================================================================
 /*!
- * \brief InitCoulomb + kLinearR が S3a 以前と同じ数を出すこと。
+ * \brief P = r V = -Z が定数なので、3次スプラインが節点間でも厳密である。
+ * [ORIG] * \brief InitCoulomb + kLinearR が S3a 以前と同じ数を出すこと。
  *
- * 独立に組んだ二分探索と線形内挿と全ビットで突き合わせる。GetV_hartree の
- * kLinearR 側は S3a で識別子しか変えていないので、一致するはずである。
- * リビジョン間の比較は本検査の外で git archive を使って行う。
+ * S3a までの W8 は r 等間隔の線形補間を独立実装と全ビットで突き合わせていた。
+ * その経路は S3a-2 で消えたので、判定を厳密性そのものへ移す。
+ * [ORIG] static LD ref_linear(const std::vector<LD> &r, const std::vector<LD> &V,
+ * [ORIG] LD a_bohr, LD x)
+ * [ORIG] if(x < r.front() || x > a_bohr) return 0.0L;
+ * [ORIG] if(r[mid] <= x) lo = mid;
+ * [ORIG] const LD t = (x - r[lo]) / dr;
+ * [ORIG] * 独立に組んだ二分探索と線形内挿と全ビットで突き合わせる。GetV_hartree の
+ * [ORIG] * kLinearR 側は S3a で識別子しか変えていないので、一致するはずである。
+ * [ORIG] * リビジョン間の比較は本検査の外で git archive を使って行う。
  */
-static LD ref_linear(const std::vector<LD> &r, const std::vector<LD> &V,
-                     LD a_bohr, LD x)
-{
-    if(r.empty()) return 0.0L;
-    if(x < r.front() || x > a_bohr) return 0.0L;
-    int lo = 0, hi = static_cast<int>(r.size()) - 1;
-    while(hi - lo > 1){
-        int mid = (lo + hi) / 2;
-        if(r[mid] <= x) lo = mid;
-        else            hi = mid;
-    }
-    const LD dr = r[hi] - r[lo];
-    if(dr <= 0.0L) return V[lo];
-    const LD t = (x - r[lo]) / dr;
-    return V[lo]*(1.0L-t) + V[hi]*t;
-}
-
 static void testW8()
 {
     const int Zs[3] = { 1, 29, 79 };
     const LD  as[3] = { 1.0L, 2.0L, 3.5L };
-    long long compared = 0, mismatched = 0;
+    long long compared = 0;
+    LD worst = 0.0L;
+// [ORIG] long long compared = 0, mismatched = 0;
     for(int iz = 0; iz < 3; ++iz){
         for(int ia = 0; ia < 3; ++ia){
             ThAtomicPotential p;
             p.InitCoulomb(Zs[iz], as[ia]);
-            // 節点、区間の中点、境界の外、内端の下
-            for(std::size_t i = 0; i < p.r_bohr_.size(); ++i){
-                const LD r = p.r_bohr_[i];
-                compared += 1;
-                if(!same_bits(p.GetV_hartree(r),
-                              ref_linear(p.r_bohr_, p.V_hartree_, p.a_bohr_, r))) ++mismatched;
-                if(i + 1 < p.r_bohr_.size()){
-                    const LD rm = 0.5L * (r + p.r_bohr_[i+1]);
-                    compared += 1;
-                    if(!same_bits(p.GetV_hartree(rm),
-                                  ref_linear(p.r_bohr_, p.V_hartree_, p.a_bohr_, rm))) ++mismatched;
+            const LD Z = static_cast<LD>(Zs[iz]);
+            const std::size_t m = p.ln_r_bohr_.size();
+            for(std::size_t i = 0; i < m; ++i){
+                // 節点
+                {
+                    const LD r   = p.r_bohr_[i];
+                    const LD rel = std::fabs((p.GetPotential_hartree(r) + Z/r) * r / Z);
+                    ++compared;
+                    if(!(rel <= worst)) worst = rel;
                 }
-            }
-            const LD outs[4] = { 0.0L, p.r_bohr_.front()*0.5L,
-                                 p.a_bohr_*1.0000001L, p.a_bohr_*10.0L };
-            for(int k = 0; k < 4; ++k){
-                compared += 1;
-                if(!same_bits(p.GetV_hartree(outs[k]),
-                              ref_linear(p.r_bohr_, p.V_hartree_, p.a_bohr_, outs[k]))) ++mismatched;
+                // 区間の幾何中点
+                if(i + 1 < m){
+                    const LD xm  = 0.5L * (p.ln_r_bohr_[i] + p.ln_r_bohr_[i+1]);
+                    const LD r   = std::exp(xm);
+                    const LD rel = std::fabs((p.GetPotential_hartree(r) + Z/r) * r / Z);
+                    ++compared;
+                    if(!(rel <= worst)) worst = rel;
+// [ORIG] // 節点、区間の中点、境界の外、内端の下
+// [ORIG] for(std::size_t i = 0; i < p.r_bohr_.size(); ++i){
+// [ORIG] compared += 1;
+// [ORIG] if(!same_bits(p.GetV_hartree(r),
+// [ORIG] ref_linear(p.r_bohr_, p.V_hartree_, p.a_bohr_, r))) ++mismatched;
+// [ORIG] if(i + 1 < p.r_bohr_.size()){
+// [ORIG] const LD rm = 0.5L * (r + p.r_bohr_[i+1]);
+// [ORIG] compared += 1;
+// [ORIG] if(!same_bits(p.GetV_hartree(rm),
+// [ORIG] ref_linear(p.r_bohr_, p.V_hartree_, p.a_bohr_, rm))) ++mismatched;
+                }
+// [ORIG] const LD outs[4] = { 0.0L, p.r_bohr_.front()*0.5L,
+// [ORIG] p.a_bohr_*1.0000001L, p.a_bohr_*10.0L };
+// [ORIG] for(int k = 0; k < 4; ++k){
+// [ORIG] compared += 1;
+// [ORIG] if(!same_bits(p.GetV_hartree(outs[k]),
+// [ORIG] ref_linear(p.r_bohr_, p.V_hartree_, p.a_bohr_, outs[k]))) ++mismatched;
             }
         }
     }
-    std::printf("      W8 compared %lld values, mismatched %lld\n", compared, mismatched);
-    check(mismatched == 0, "W8a the linear path matches an independent implementation bit for bit");
+    std::printf("      W8 compared %lld values, worst rel err = %.6Lg\n", compared, worst);
+    check(worst <= 1.0e-18L,
+          "W8a InitCoulomb reproduces -Z/r exactly on the log grid");
+}
+
+// =====================================================================
+// W9: マフィンティン境界での評価 (S3a の major の回帰)
+// =====================================================================
+/*!
+ * \brief 境界の 1 ulp 内外と、log の丸めが最終節点を超える場合の吸収。
+ *
+ * S3a は打ち切りを ln_r_bohr_.back() で行い x >= x_{n-1} で 0 を返していたため、
+ * ln a が最終節点と一致する標準的な構成で GetV(a) がちょうど 0 になった。
+ * S3a-2 は打ち切りを a_bohr_ に移し、log の丸めによる 1 ulp の超過を
+ * ln_r_bohr_.back() へのクランプで吸収する。
+ */
+static void testW9()
+{
+    std::vector<LD> x, v;
+    make_grid(129, v_yukawa, x, v);
+    ThAtomicPotential pot;
+    pot.InitParamsFromGrid(x, v, x.back(), 29);   // ln a は格子の最終節点
+
+    const LD a     = pot.a_bohr_;
+    const LD ref   = v_yukawa(a);
+    const LD at_a  = pot.GetPotential_hartree(a);
+    const LD below = pot.GetPotential_hartree(std::nextafter(a, 0.0L));
+    const LD above = pot.GetPotential_hartree(std::nextafter(a, a * 2.0L));
+    std::printf("      W9 a = %.17Lg  V(a) = %.17Lg  true = %.17Lg\n", a, at_a, ref);
+    std::printf("      W9 one ulp below = %.17Lg  one ulp above = %.6Lg\n", below, above);
+    check(at_a != 0.0L && std::fabs((at_a - ref) / ref) <= 1.0e-18L,
+          "W9a V(a) is evaluated at the boundary, not dropped");
+    check(above == 0.0L, "W9b one ulp beyond a is outside the muffin tin");
+    check(std::fabs((below - ref) / ref) <= 1.0e-17L,
+          "W9c the value is continuous from the inside");
+
+    /*
+     * log の丸めのクランプ。ln a を最終節点に置いた 41 通りの a について、
+     * GetPotential_hartree(a_bohr_) が送出せず 0 も返さないことを見る。
+     * クランプが無いと log(exp(x_{n-1})) が x_{n-1} を 1 ulp 超えた構成で
+     * ThCubicSpline::Eval が std::invalid_argument を送出する。
+     */
+    {
+        int threw = 0, zeroed = 0, cases = 0;
+        for(int ia = 0; ia <= 40; ++ia){
+            const LD a_try = 1.00L + 0.05L * static_cast<LD>(ia);
+            std::vector<LD> xx, vv;
+            make_grid(65, v_yukawa, xx, vv, 1.0e-4L, a_try);
+            ThAtomicPotential p;
+            p.InitParamsFromGrid(xx, vv, xx.back(), 29);
+            ++cases;
+            try{
+                if(p.GetPotential_hartree(p.a_bohr_) == 0.0L) ++zeroed;
+            }catch(...){ ++threw; }
+        }
+        std::printf("      W9 cases=%d  threw=%d  returned 0 at a=%d\n", cases, threw, zeroed);
+        check(threw == 0 && zeroed == 0 && cases == 41,
+              "W9d the log rounding at the last node is absorbed for every a");
+    }
+// [ORIG] std::printf("      W8 compared %lld values, mismatched %lld\n", compared, mismatched);
+// [ORIG] check(mismatched == 0, "W8a the linear path matches an independent implementation bit for bit");
 }
 
 // =====================================================================
@@ -591,6 +841,7 @@ int main()
     testW6();
     testW7();
     testW8();
+    testW9();
     std::printf("%s  failures = %d\n", g_fail ? "RESULT FAIL" : "RESULT OK", g_fail);
     return g_fail ? 1 : 0;
 }

@@ -952,24 +952,34 @@ static void testV9()
     {
         ThAtomicPotential pot;
         const LD ln_a_bohr = lx.back();
-        pot.InitFromLnRGrid(lx, vh, ln_a_bohr, 29);
-        const bool ok = (pot.mode_ == ThAtomicPotential::kSplineLnRV)
-                     && (pot.ln_r_bohr_.size() == lx.size())
+        pot.InitParamsFromGrid(lx, vh, ln_a_bohr, 29);
+        const bool ok = (pot.ln_r_bohr_.size() == lx.size())
+// [ORIG] pot.InitFromLnRGrid(lx, vh, ln_a_bohr, 29);
                      && same_bits(pot.ln_a_bohr_, ln_a_bohr)
-                     && std::isfinite(pot.GetVFromLnR_hartree(lx[0]))
-                     && std::isfinite(pot.GetVFromLnR_hartree(lx[lx.size()/2]));
+                     && same_bits(pot.a_bohr_, std::exp(ln_a_bohr))
+                     && std::isfinite(pot.GetPotential_hartree(std::exp(lx[0])))
+                     && std::isfinite(pot.GetPotential_hartree(std::exp(lx[lx.size()/2])));
         std::printf("      V9 V(mid) = %.10Lg Hartree   a = %.10Lg Bohr\n",
-                    pot.GetVFromLnR_hartree(lx[lx.size()/2]), pot.a_bohr_);
-        check(ok, "V9b InitFromLnRGrid accepts the converted table");
+                    pot.GetPotential_hartree(std::exp(lx[lx.size()/2])), pot.a_bohr_);
+        // [ORIG]        const bool ok = (pot.mode_ == ThAtomicPotential::kSplineLnRV)
+        // [ORIG]                     && (pot.ln_r_bohr_.size() == lx.size())
+        // [ORIG]                     && same_bits(pot.ln_a_bohr_, ln_a_bohr)
+        // [ORIG]                     && std::isfinite(pot.GetVFromLnR_hartree(lx[0]))
+        // [ORIG]                     && std::isfinite(pot.GetVFromLnR_hartree(lx[lx.size()/2]));
+        // [ORIG]                    pot.GetVFromLnR_hartree(lx[lx.size()/2]), pot.a_bohr_);
+        check(ok, "V9b InitParamsFromGrid accepts the converted table");
+// [ORIG] check(ok, "V9b InitFromLnRGrid accepts the converted table");
     }
 
     // 節点では P/r が数表の V に戻る。両層が同じ数を指していることの確認である。
     {
         ThAtomicPotential pot;
-        pot.InitFromLnRGrid(lx, vh, lx.back(), 29);
+        pot.InitParamsFromGrid(lx, vh, lx.back(), 29);
+// [ORIG] pot.InitFromLnRGrid(lx, vh, lx.back(), 29);
         LD worst = 0.0L;
         for(std::size_t i = 1; i + 1 < lx.size(); ++i){
-            const LD got = pot.GetVFromLnR_hartree(lx[i]);
+            const LD got = pot.GetPotential_hartree(std::exp(lx[i]));
+            // [ORIG]            const LD got = pot.GetVFromLnR_hartree(lx[i]);
             const LD rel = std::fabs(got - vh[i]) / std::fabs(vh[i]);
             if(!(rel <= worst)) worst = rel;
         }
