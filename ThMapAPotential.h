@@ -6,11 +6,9 @@
  * \brief TMSP62形式の原子ポテンシャル数表 (XML) の読み書きと単位換算。
  *
  * =========================================================
- *  このヘッダだけが tm_lib に依存する
+ *  このヘッダは tm_lib に依存する
  * =========================================================
- * th_lib の他のヘッダは std と Eigen だけで完結する。本ヘッダは例外であり、
  * XML の読み書きに tm_lib の TmBarnXml / TmBarnFile を使う。
- *
  * したがって本ヘッダを include する翻訳単位は次を要する。
  *
  *     -isystem <3d-air-image>/tm_lib
@@ -26,7 +24,7 @@
  * =========================================================
  *  ファイル形式
  * =========================================================
- * TMSP62 が読み書きする XML である。ルート要素は tmsp_potential_file で、
+ * XML である。ルート要素は tmsp_potential_file で、
  * その下に material / atom / comment と data がある。data の中に i 要素が点の数
  * だけ並び、各 i が r / ln_r / V を持つ。
  *
@@ -42,14 +40,13 @@
  *     </data>
  *     </tmsp_potential_file>
  *
- * 整形されない。XML 宣言も字下げも無く、改行は閉じタグの直後にだけ入る。空要素も
- * <comment/> ではなく開閉の対で書く。属性、コメント、CDATA、名前空間は現れない。
- * この字面は tm_lib の TmBarnFile::SaveXmlSub が決めており、本ヘッダは同じ
+ * XML宣言も字下げも無く、改行は閉じタグの直後にだけ入る。空要素も<comment/>
+ * ではなく開閉の対で書く。属性、コメント、CDATA、名前空間は現れない。
+ * この字面はtm_libの TmBarnFile::SaveXmlSub が決めており、本ヘッダは同じ
  * シリアライザを通すので、字面の一致は再現ではなく構造から従う。
  *
- * 単位は r が meter、ln_r が無次元 (meter で測った数値の自然対数)、V が eV で
- * 引力が負である。原子単位系 (ln(r/Bohr)、Hartree) への換算は ToAtomicUnits が行う。
- * [ORIG]  * 引力が負である。原子単位系への換算は ToAtomicUnits が行う。
+ * 単位は r が meter、 ln_r が無次元、 V が eV で負は引力である。
+ * 原子単位系 (ln(r/Bohr)、Hartree) への換算は ToAtomicUnits が行う。
  *
  * 書き手は TMSP62 に2つあり字面が2種類ある。TmDocCalcPotential::FileBox は
  * material / atom / comment を出し、TmAPotential::SaveToFile は出さない。
@@ -58,15 +55,15 @@
  * =========================================================
  *  精度
  * =========================================================
- * TMSP62 の数値は long double を名乗るが、ファイルを経由すると精度が2箇所で落ちる。
+ * TMSP62の数値はlong doubleを名乗るが、ファイルを経由すると精度が2箇所で落ちる。
  * 書き出しは TProcessString::ToString のテンプレート実体が精度指定なしの
  * ss << value なので有効数字6桁になり、読み込みは ToLDouble が関数内で double を
  * 宣言して読むので仮数53ビットが上限になる。
  *
  * 本ヘッダは XML の構造だけを tm_lib に任せ、数値タグは BoxSafeString で生テキスト
  * として出し入れし、書き出しを max_digits10 (long double で21桁)、読み込みを
- * long double の istringstream で行う。TMSP62 の ToLDouble は21桁の文字列も double
- * として読めるので後方互換は保たれ、本ヘッダどうしの往復では丸めが入らない。
+ * long double の istringstream で行う。TMSP62 の ToLDouble は21桁の文字列も
+ * double として読めるので後方互換は保たれ、本ヘッダどうしの往復では丸めが入らない。
  *
  * 6桁で書かれた既存ファイルを読むと ln_r の量子は 10^-4 になる。刻み 0.01 に対して
  * 相対1%であり、ThCubicSpline の等間隔判定
@@ -429,7 +426,7 @@ public:
      * 1 Bohr = kBohrToAngst * 1e-10 m、1 Hartree = kHartreeToEV eV である。
      * 定数は ThAtomicPotential.h にある。
      *
-     * 返すのは r [Bohr] ではなく ln r である。ThAtomicPotential::InitFromLnRGrid が
+     * 返すのは r [Bohr] ではなく ln r である。ThAtomicPotential::InitParamsFromGrid が
      * ln r 格子を取るためで、r が要る側は exp で導ける。ln r を正とする方針に従う。
      *
      *     ln(r/Bohr) = ln(r/1 m) - ln(a0[m])

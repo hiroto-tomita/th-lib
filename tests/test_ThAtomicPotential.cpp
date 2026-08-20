@@ -417,6 +417,44 @@ static void testW4()
     // kClamped が不利なのは仮定が破れているためである、という帰属を固定する。
     check(std::fabs(dPdx_imposed - dPdx_true) > 0.5L * std::fabs(dPdx_true),
           "W4c the clamped assumption V'(a) ~ 0 does not hold for this test function");
+
+    /*
+     * W4d: kClamped が端に課す1階微分そのものを読み戻して固定する。
+     *
+     * InitParamsFromGrid は kClamped のとき
+     * BuildClamped(ln_r_bohr, P, 0.0L, P.back()) を呼ぶ。この2つの値が契約であり、
+     * 根拠は dP/dx = P + r^2 (dV/dr) にある。芯で V ~ -Z/r なら内側は 0 へ、
+     * 境界で dV/dr が 0 に近いなら外側は P(a) へ収束する。
+     *
+     * W4a から W4c は誤差の大小関係と仮定の破れだけを見ており、課した値そのものを
+     * 固定していなかった。第3引数を P.front() へ、第4引数を P.front() へ替える変異が
+     * どちらも素通しになる。契約は2つの値の対なので、片方だけでは穴が残る。
+     *
+     * ThCubicSpline::EvalDeriv は節点で片側極限を返す。x_0 では右側極限、x_{n-1}
+     * では左側極限なので、固定端条件で課した傾きをそのまま読み戻せる。
+     */
+    {
+        ThAtomicPotential cp;
+        cp.InitParamsFromGrid(x, v, x.back(), 29, ThCubicSpline::kClamped);
+        const LD P_in  = std::exp(x.front()) * v.front();   // 内端の P(x_0)
+        const LD P_out = std::exp(x.back())  * v.back();    // 外端に課す P(x_{n-1})
+        const LD d_in  = cp.SplineP().EvalDeriv(x.front());
+        const LD d_out = cp.SplineP().EvalDeriv(x.back());
+        std::printf("      W4 clamped dP/dx: inner = %.6Lg (imposed 0, P(x_0) = %.6Lg)\n",
+                    d_in, P_in);
+        std::printf("      W4 clamped dP/dx: outer = %.17Lg (imposed %.17Lg)\n",
+                    d_out, P_out);
+        /*
+         * 閾値は実測から置く。内端の実測は -2.11758e-22 で、1桁上へ丸めて 1e-21 と
+         * する。外端の実測は課した値と全ビット一致するが、EvalDeriv は m_i から
+         * 組み直すので一致は保証されない。long double の eps = 1.084e-19 の10倍に
+         * あたる相対 1e-18 を置く。
+         * 内端の変異が課す値は P(x_0) = -28.9971 なので、どちらの閾値でも検出できる。
+         */
+        check(std::fabs(d_in) <= 1.0e-21L
+           && std::fabs(d_out - P_out) <= 1.0e-18L * std::fabs(P_out),
+              "W4d kClamped imposes 0 at the inner end and P(x_{n-1}) at the outer end");
+    }
 }
 
 // =====================================================================

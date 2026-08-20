@@ -197,9 +197,11 @@ public:
         if(r0_bohr<=0.0L){
             throw std::invalid_argument("ThAtomicPotential::InitCoulomb: r0 <= 0");
         }
+        // [ORIG]        if(r0<=0.0L){
         if(a_bohr<=r0_bohr){
             throw std::invalid_argument("ThAtomicPotential::InitCoulomb: a_bohr <= r0");
         }
+        // [ORIG]        if(a_bohr_<=r0){
         const long double x0 = std::log(r0_bohr);
         const long double xa = std::log(a_bohr);
         const long double step = (xa - x0) / static_cast<long double>(N-1);
