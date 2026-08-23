@@ -101,19 +101,13 @@
  * 逆に端の行を残したまま帯の外の成分を隣接行で消す向きを取ると、等間隔格子で
  * 枢軸が厳密に0になる。縮約の向きは内側でなければならない。
  *
- * 周期境界条件は巡回三重対角になる。角の2成分を Sherman-Morrison 公式で
+ * 周期境界条件は巡回三重対角になる。角の2成分をSherman-Morrison 公式で
  * 外し、三重対角の右辺2本に帰着させる。行列は2本で共通なので前進消去は1回で
  * よく、除算の回数は 4n から 3n に下がる。
- * [ORIG]  * 外し、三重対角の求解2回に帰着させる。u = (gamma, 0, ..., 0, alpha)、
- * [ORIG] 求解2回とは書いていたが、実装は分解も2回行っていた。
  * u = (gamma, 0, ..., 0, alpha)、
  * v = (1, 0, ..., 0, beta/gamma) と置き、gamma = -b_0 を選ぶ。この選び方は
  * 修正後の b_0 を 2 b_0 に、b_{N-1} を b_{N-1} + alpha beta / b_0 にするので、
  * どちらも優対角性を強める側に働く。
- *
- * [ORIG]  * 係数行列は狭義優対角であり、内点の行は対角が非対角の和のちょうど2倍、
- * [ORIG]  * 境界の行も自然・固定のいずれでも優対角になる。したがって枢軸選択は不要で、
- * [ORIG]  * 前進消去の分母 b_i - a_i c'_{i-1} が0になることもない。
  *
  * 評価では A を1回の除算で作り B = 1 - A とする。A と B を独立に除算すると
  * A + B が1から 1 ulp ずれうるためである。
@@ -177,11 +171,6 @@
  * Eval と EvalDeriv は同じ検査を _locate で共有する。定義域の規約を2箇所に
  * 分けない。メッセージの関数名だけが呼び出し側から渡る。
  *
- * [ORIG]  * 構築前の Eval の呼び出し、x が [x_0, x_{n-1}] の外にあること (NaN を含む) である。
- * [ORIG]  * 加えて、前進消去の分母が0になった場合も送出する。自然・固定・周期では
- * [ORIG]  * 優対角性により到達しない。
- * [ORIG] S2c で EvalDeriv を追加し、同じ契約を負わせた。
- *
  * in_x と in_y の有限性は、いずれも全要素を std::isfinite で検査する。in_y 側は
  * 周期性の検査 y_0 == y_{n-1} とは独立であり、NaN が周期性の検査で偶然弾かれること
  * (NaN 同士の比較が偽になること) に依存しない。
@@ -189,30 +178,6 @@
  * 要素の有限性を検査しても、そこから作られる量の有限性は保証されない。等間隔判定
  * が使う hbar と 1/hbar はいずれもオーバーフローしうるので、_uniform_step が別に
  * 確かめる。契約違反ではないので送出はせず、二分探索へ落とす。
- *
- * [ORIG]  * 検査するのは、節点数が下限未満 (自然と固定は2、not-a-knot と周期は4)、
- * [ORIG]  * in_x と in_y のサイズ不一致、in_x が狭義単調増加でないこと、in_y に非有限値が
- * [ORIG]  * あること、周期境界条件で y_0 != y_{n-1} であること、構築前の Eval の呼び出し、
- * [ORIG]  * x が [x_0, x_{n-1}] の外にあること (NaN を含む) である。
- * [ORIG]  *
- * [ORIG]  * in_y の有限性は全要素を std::isfinite で検査する。周期性の検査 y_0 == y_{n-1}
- * [ORIG]  * とは独立した検査であり、NaN が周期性の検査で偶然弾かれること (NaN 同士の比較が
- * [ORIG]  * 偽になること) に依存しない。in_x の NaN は狭義単調増加の検査が弾く。
- * [ORIG] S2b-2 で in_x の有限性を明示的に検査する形へ改めた。NaN を含む in_x は
- * [ORIG] 従来 in_x is not strictly increasing を送出していたが、メッセージが変わる。
- *
- * [ORIG]  * 検査するのは、節点数が下限未満 (自然と固定は2、not-a-knot と周期は4)、
- * [ORIG]  * in_x と in_y のサイズ不一致、in_x が狭義単調増加でないこと、周期境界条件で
- * [ORIG]  * y_0 != y_{n-1} であること、構築前の Eval の呼び出し、x が [x_0, x_{n-1}] の
- * [ORIG]  * 外にあること (NaN を含む) である。
- * [ORIG]  *
- * [ORIG]  * in_y の値が有限であることは検査しない。Inf や NaN を渡した場合、それらは
- * [ORIG]  * 右辺を通って m_i 全体に伝播する。呼び出し側の責務とする。
- * [ORIG] S2eで有限性の検査を追加し、周期性の検査から分離した。
- *
- * [ORIG]  * 検査するのは、節点数が2未満、in_x と in_y のサイズ不一致、in_x が狭義単調
- * [ORIG]  * 増加でないこと、構築前の Eval の呼び出し、x が [x_0, x_{n-1}] の外にあること
- * [ORIG]  * (NaN を含む) である。
  *
  * =========================================================
  *  状態とスレッド安全性
@@ -225,23 +190,12 @@
  * 呼び出し前の状態のまま (未構築なら未構築、構築済みなら前の数表のまま) である。
  * 等間隔の判定結果 uniform_ と inv_h_ も、3本の差し替えと同じ場所で更新する。
  *
- * [ORIG]  * 責任を負わない。Build を終えたインスタンスは const であり、複数スレッドから
- * [ORIG]  * 同時に Eval してよい。Build 中の共有は不可である。
- * [ORIG] Build は S2d で BuildNatural へ改名済みであり、この名前の関数は存在しない。
- *
  * =========================================================
  *  ここに無いもの
  * =========================================================
  * 2階微分と3階微分の任意点評価は持たない。節点での2階微分は SecondDeriv が
  * 返す。S'' は O(h^2)、S''' は節点で不連続なので、これらを要する経路が出た
  * 場合はスプラインの次数を上げる話になる。
- *
- * [ORIG]  * 1階微分 S'(x) の評価は持たない。S2c で追加する。
- * [ORIG] S2c で EvalDeriv を追加した。
- *
- * [ORIG]  * 等間隔格子に対する O(1) の区間索引と、1階微分 S'(x) の評価は持たない。
- * [ORIG]  * 前者は S2b、後者は S2c で追加する。現状の索引は毎回の二分探索である。
- * [ORIG] S2b で O(1) の区間索引を追加した。
  */
 
 #include <cmath>
@@ -264,8 +218,6 @@ private:
 
 public:
     ThCubicSpline() : uniform_(false), inv_h_(0.0L) {}
-    // [ORIG]     ThCubicSpline() {}
-    // [ORIG] uniform_ と inv_h_ を S2b で追加した。
 
     //! 端点条件の種別。
     enum EndCondition { kNatural, kClamped, kNotAKnot, kPeriodic };
@@ -318,13 +270,6 @@ public:
         _build("BuildPeriodic", kPeriodic, in_x, in_y, 0.0L, 0.0L);
     }
 
-    // [ORIG]     void Build(const std::vector<long double> &in_x, const std::vector<long double> &in_y)
-    // [ORIG]     {
-    // [ORIG]         _build("Build", in_x, in_y, false, 0.0L, 0.0L);
-    // [ORIG]     }
-    // [ORIG]     void BuildClamped(... ) { _build("BuildClamped", in_x, in_y, true, yp_front, yp_back); }
-    // [ORIG] 旧 _build は bool clamped で2条件を切り替えていた。EndCondition へ置き換えた。
-
     /*!
      * \brief S(x) を返す。定義域外は std::invalid_argument。
      */
@@ -337,16 +282,6 @@ public:
         return A*y_[j] + B*y_[j+1]
              + ((A*A*A - A)*m_[j] + (B*B*B - B)*m_[j+1]) * (h*h) / 6.0L;
     }
-
-    // [ORIG]         if(!IsReady()){
-    // [ORIG]             throw std::invalid_argument("ThCubicSpline::Eval: not built");
-    // [ORIG]         }
-    // [ORIG]         if(!(x >= x_.front() && x <= x_.back())){
-    // [ORIG]             throw std::invalid_argument("ThCubicSpline::Eval: x is out of range");
-    // [ORIG]         }
-    // [ORIG]         const std::size_t j = _find_interval(x);
-    // [ORIG] EvalDeriv が同じガードと索引を要するので _locate へ括り出した。
-    // [ORIG] 生成される例外メッセージと算術の3行は変えていない。
 
     /*!
      * \brief S'(x) を返す。定義域外は std::invalid_argument。
@@ -471,9 +406,6 @@ private:
             while(k > 0    && x <  x_[k])   --k;
             while(k < jmax && x >= x_[k+1]) ++k;
             return k;
-            // [ORIG]             std::size_t k = (t <= 0.0L) ? 0
-            // [ORIG]                           : ((t >= static_cast<long double>(jmax)) ? jmax
-            // [ORIG]                                                                   : static_cast<std::size_t>(t));
         }
         std::size_t lo = 0;
         std::size_t hi = x_.size() - 1;
@@ -527,33 +459,12 @@ private:
         return true;
     }
 
-    // [ORIG] S2b の _is_uniform は判定と走査の双方を持っていた。走査を _build の
-    // [ORIG] 検証ループへ移し、判定だけを _uniform_step に残した。hbar と 1/hbar の
-    // [ORIG] 有限性を要求しなかったため、非有限の hbar で全区間が許容内と判定され、
-    // [ORIG] 候補が NaN になって未定義動作に至っていた。
-    // [ORIG]     static bool _is_uniform(const std::vector<long double> &in_x, long double &out_inv_h)
-    // [ORIG]     {
-    // [ORIG]         const std::size_t n = in_x.size();
-    // [ORIG]         const long double hbar = (in_x[n-1] - in_x[0]) / static_cast<long double>(n - 1);
-    // [ORIG]         if(!(hbar > 0.0L)){ return false; }
-    // [ORIG]         const long double tol = 0.5L * hbar / static_cast<long double>(n - 1);
-    // [ORIG]         for(std::size_t i = 0; i + 1 < n; ++i){
-    // [ORIG]             const long double dev = (in_x[i+1] - in_x[i]) - hbar;
-    // [ORIG]             if(dev > tol || dev < -tol){ return false; }
-    // [ORIG]         }
-    // [ORIG]         out_inv_h = 1.0L / hbar;
-    // [ORIG]         return true;
-    // [ORIG]     }
-    // [ORIG] 旧docの「h_i のばらつきが丸めの水準 (相対 10^-16 台) にとどまるため、
-    // [ORIG] n が 10^15 程度まで通る」は、long double の eps と格子の作り方の
-    // [ORIG] いずれとも合っていなかった。上のdocで置き換えた。
-
     /*!
      * \brief Thomas法の前進消去。三重対角行列を分解する。右辺に依存しない。
      *
      * 消去係数 out_cp[i] = c_i / (b_i - a_i cp_{i-1}) と、その分母 out_den[i] を返す。
      * 同じ行列に対して右辺が複数ある場合、この段は1回で足りる。周期境界条件が
-     * Sherman-Morrison で右辺2本を解くのがその場合にあたる。
+     * Sherman-Morrisonで右辺2本を解くのがその場合にあたる。
      *
      * 分母が0になった場合は invalid_argument を送出する。自然・固定・周期では
      * 係数行列が狭義優対角なので到達しない。not-a-knot は消去後に優対角性を
@@ -561,9 +472,11 @@ private:
      */
     static void _thomas_factor(
         const std::string &tag,
-        const std::vector<long double> &a, const std::vector<long double> &b,
+        const std::vector<long double> &a,
+        const std::vector<long double> &b,
         const std::vector<long double> &c,
-        std::vector<long double> &out_cp, std::vector<long double> &out_den)
+        std::vector<long double> &out_cp,
+        std::vector<long double> &out_den)
     {
         const std::size_t n = b.size();
         out_cp.assign(n, 0.0L);
@@ -583,25 +496,6 @@ private:
         }
     }
 
-    // [ORIG] 単一右辺の _thomas_solve は呼び出し元が無くなったので削除した。
-    // [ORIG] _thomas を融合形へ戻した結果、右辺1本の経路は _thomas_factor を
-    // [ORIG] 経由しなくなり、この関数を呼ぶ経路が残らない。
-    // [ORIG]     static void _thomas_solve(
-    // [ORIG]         const std::vector<long double> &a, const std::vector<long double> &cp,
-    // [ORIG]         const std::vector<long double> &den, const std::vector<long double> &d,
-    // [ORIG]         std::vector<long double> &out)
-    // [ORIG]     {
-    // [ORIG]         const std::size_t n = den.size();
-    // [ORIG]         out.assign(n, 0.0L);
-    // [ORIG]         out[0] = d[0] / den[0];
-    // [ORIG]         for(std::size_t i = 1; i < n; ++i){
-    // [ORIG]             out[i] = (d[i] - a[i]*out[i-1]) / den[i];
-    // [ORIG]         }
-    // [ORIG]         for(std::size_t k = n - 1; k-- > 0; ){
-    // [ORIG]             out[k] = out[k] - cp[k]*out[k+1];
-    // [ORIG]         }
-    // [ORIG]     }
-
     /*!
      * \brief 同一の分解に対して右辺2本を1つのループで解く。
      *
@@ -612,10 +506,13 @@ private:
      * 実測は S2e と S2b の実装記録にある。周期境界条件はこの経路しか使わない。
      */
     static void _thomas_solve2(
-        const std::vector<long double> &a, const std::vector<long double> &cp,
+        const std::vector<long double> &a,
+        const std::vector<long double> &cp,
         const std::vector<long double> &den,
-        const std::vector<long double> &d1, const std::vector<long double> &d2,
-        std::vector<long double> &out1, std::vector<long double> &out2)
+        const std::vector<long double> &d1,
+        const std::vector<long double> &d2,
+        std::vector<long double> &out1,
+        std::vector<long double> &out2)
     {
         const std::size_t n = den.size();
         out1.assign(n, 0.0L);
@@ -671,37 +568,6 @@ private:
         }
     }
 
-    // [ORIG] S2e の _thomas は次であった。分解と求解の2段に分けていた。
-    // [ORIG]     static void _thomas(const std::string &tag, ... , std::vector<long double> &out)
-    // [ORIG]     {
-    // [ORIG]         std::vector<long double> cp, den;
-    // [ORIG]         _thomas_factor(tag, a, b, c, cp, den);
-    // [ORIG]         _thomas_solve(a, cp, den, d, out);
-    // [ORIG]     }
-    // [ORIG] 上の融合形は S2d 以前 (5372d8b) の _thomas と逐語で同一である。
-
-    // [ORIG] 旧 _thomas は分解と求解を1つの関数に持っていた。同一行列に対して右辺
-    // [ORIG] ごとに cp を作り直すため、周期境界条件で前進消去が2回走っていた。
-    // [ORIG]     static void _thomas(const std::string &tag, ... , std::vector<long double> &out)
-    // [ORIG]     {
-    // [ORIG]         const std::size_t n = b.size();
-    // [ORIG]         std::vector<long double> cp(n, 0.0L), dp(n, 0.0L);
-    // [ORIG]         if(b[0] == 0.0L){ throw std::invalid_argument(tag + "singular system"); }
-    // [ORIG]         cp[0] = c[0] / b[0];
-    // [ORIG]         dp[0] = d[0] / b[0];
-    // [ORIG]         for(std::size_t i = 1; i < n; ++i){
-    // [ORIG]             const long double den = b[i] - a[i]*cp[i-1];
-    // [ORIG]             if(den == 0.0L){ throw std::invalid_argument(tag + "singular system"); }
-    // [ORIG]             cp[i] = c[i] / den;
-    // [ORIG]             dp[i] = (d[i] - a[i]*dp[i-1]) / den;
-    // [ORIG]         }
-    // [ORIG]         out.assign(n, 0.0L);
-    // [ORIG]         out[n-1] = dp[n-1];
-    // [ORIG]         for(std::size_t k = n - 1; k-- > 0; ){ out[k] = dp[k] - cp[k]*out[k+1]; }
-    // [ORIG]     }
-    // [ORIG] 分割後も演算の順序と式は同一である。den[0] = b[0] なので dp[0] = d[0]/b[0]、
-    // [ORIG] den[i] = b[i] - a[i]*cp[i-1] なので cp[i] と dp[i] も同じ値を同じ順に作る。
-
     /*!
      * \brief 周期境界条件の巡回三重対角系を Sherman-Morrison で解く。
      *
@@ -750,9 +616,6 @@ private:
         _thomas_factor(tag, a, bb, c, cp, pivot);
         std::vector<long double> sy, sz;
         _thomas_solve2(a, cp, pivot, d, u, sy, sz);
-        // [ORIG]         std::vector<long double> sy, sz;
-        // [ORIG]         _thomas(tag, a, bb, c, d, sy);
-        // [ORIG]         _thomas(tag, a, bb, c, u, sz);
 
         const long double vb  = beta / gamma;
         const long double den = 1.0L + sz[0] + vb*sz[N-1];
@@ -806,13 +669,6 @@ private:
             const long double dev = std::fabs((in_x[i] - in_x[i-1]) - hbar);
             if(dev > worst) worst = dev;
         }
-        // [ORIG]         for(std::size_t i = 1; i < n; ++i){
-        // [ORIG]             if(!(in_x[i] > in_x[i-1])){
-        // [ORIG]                 throw std::invalid_argument(tag + "in_x is not strictly increasing");
-        // [ORIG]             }
-        // [ORIG]         }
-        // [ORIG] in_x の有限性は検査していなかった。また等間隔の判定は _is_uniform が
-        // [ORIG] 別に in_x を走査していた。両者をこの1回の走査へ統合した。
         // 有限性の検査。周期性の検査とは独立に行う。両者を分けないと、周期境界条件
         // でのみ端の NaN が y_0 == y_{n-1} の否定で弾かれ、他の端点条件では素通りする。
         for(std::size_t i = 0; i < n; ++i){
@@ -885,26 +741,17 @@ private:
                 m[0]   = ((h0 + h1) * m[1]   - h0 * m[2])   / h1;
                 m[n-1] = ((hL + hR) * m[n-2] - hR * m[n-3]) / hL;
                 solved = true;
-                // [ORIG]                 x_ = in_x;
-                // [ORIG]                 y_ = in_y;
-                // [ORIG]                 m_.swap(m);
-                // [ORIG]                 return;
-                // [ORIG] not-a-knot 分岐だけが途中で返り、メンバ状態を関数末尾とは別に
-                // [ORIG] 更新していた。solved を立てて分岐は m を作るまでに閉じ、状態
-                // [ORIG] 更新を1箇所へ集約した。
             }else{
                 b[0]   = 1.0L; // m_0 = 0
                 b[n-1] = 1.0L; // m_{n-1} = 0
             }
             if(!solved){ _thomas(tag, a, b, c, d, m); }
-            // [ORIG]             _thomas(tag, a, b, c, d, m);
         }
 
         // 等間隔かどうかの判定はここで1回だけ行い、結果を保持する。評価のたびに
         // 走査しない。走査は上の検証ループで済んでおり、ここは判定だけである。
         long double inv_h = 0.0L;
         const bool uni = _uniform_step(hbar, worst, n, inv_h);
-        // [ORIG]         const bool uni = _is_uniform(in_x, inv_h);
 
         // 状態更新はここ1箇所である。送出しうる複製を先に済ませてから swap するので、
         // 例外が飛んだ場合もメンバは呼び出し前のまま (3本の長さが揃ったまま) である。
@@ -915,44 +762,8 @@ private:
         m_.swap(m);
         uniform_ = uni;
         inv_h_   = inv_h;
-        // [ORIG]         x_ = in_x;
-        // [ORIG]         y_ = in_y;
-        // [ORIG]         m_.swap(m);
-        // [ORIG] x_ = in_x の成功後に y_ = in_y が bad_alloc を送出すると、長さの
-        // [ORIG] 揃わない状態で IsReady() が true を返した。
     }
 
-    // [ORIG] 旧 _build は次であった。bool clamped で2条件を切り替え、Thomas法を
-    // [ORIG] 関数内に直書きしていた。EndCondition による4分岐へ広げ、Thomas法を
-    // [ORIG] _thomas へ、周期境界条件を _solve_periodic へ切り出した。
-    // [ORIG]     void _build(const char *who, const std::vector<long double> &in_x,
-    // [ORIG]                 const std::vector<long double> &in_y,
-    // [ORIG]                 bool clamped, long double yp_front, long double yp_back)
-    // [ORIG]     {
-    // [ORIG]         const std::string tag = std::string("ThCubicSpline::") + who + ": ";
-    // [ORIG]         const std::size_t n = in_x.size();
-    // [ORIG]         if(n < 2){ throw std::invalid_argument(tag + "node count < 2"); }
-    // [ORIG]         if(in_y.size() != n){ throw ... "in_x and in_y have different sizes"; }
-    // [ORIG]         for(std::size_t i = 1; i < n; ++i){
-    // [ORIG]             if(!(in_x[i] > in_x[i-1])){ throw ... "in_x is not strictly increasing"; }
-    // [ORIG]         }
-    // [ORIG]         (内点ループは現行と同一)
-    // [ORIG]         if(clamped){ (現行の kClamped 分岐と同一) }
-    // [ORIG]         else       { b[0] = 1.0L; b[n-1] = 1.0L; }
-    // [ORIG]         // Thomas法。優対角なので枢軸選択は不要である。
-    // [ORIG]         std::vector<long double> cp(n, 0.0L), dp(n, 0.0L);
-    // [ORIG]         cp[0] = c[0] / b[0];
-    // [ORIG]         dp[0] = d[0] / b[0];
-    // [ORIG]         for(std::size_t i = 1; i < n; ++i){
-    // [ORIG]             const long double den = b[i] - a[i]*cp[i-1];
-    // [ORIG]             cp[i] = c[i] / den;
-    // [ORIG]             dp[i] = (d[i] - a[i]*dp[i-1]) / den;
-    // [ORIG]         }
-    // [ORIG]         std::vector<long double> m(n, 0.0L);
-    // [ORIG]         m[n-1] = dp[n-1];
-    // [ORIG]         for(std::size_t k = n - 1; k-- > 0; ){ m[k] = dp[k] - cp[k]*m[k+1]; }
-    // [ORIG]         x_ = in_x; y_ = in_y; m_.swap(m);
-    // [ORIG]     }
 };
 
 #endif // TH_CUBIC_SPLINE_H

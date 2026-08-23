@@ -61,3 +61,29 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 add_test(NAME ThMapAPotential COMMAND test_ThMapAPotential)
+
+# ThRadialBoundState.h と ThXalphaPotential.h は Eigen に依存する。th_lib では
+# ThAngularGrid.h など7本が既に <Eigen/Dense> を持つので、依存自体は新しくない。
+# ただし上の3ターゲットは Eigen のインクルードパスを必要としないため、結線は
+# 下の2ターゲットにのみ与える。
+# Eigen は SYSTEM で与える。-isystem 扱いになり、Eigen 由来の警告が -Wall -Wextra
+# に乗らない。自前のヘッダは通常の include なので警告は見える。
+set(EIGEN_DIR "C:/rep/eigen-5.0.0" CACHE PATH "Eigen source directory")
+
+add_executable(test_ThRadialBoundState test_ThRadialBoundState.cpp)
+target_include_directories(test_ThRadialBoundState PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_include_directories(test_ThRadialBoundState SYSTEM PRIVATE ${EIGEN_DIR})
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test_ThRadialBoundState PRIVATE -Wall -Wextra)
+endif()
+
+add_test(NAME ThRadialBoundState COMMAND test_ThRadialBoundState)
+
+add_executable(test_ThXalphaPotential test_ThXalphaPotential.cpp)
+target_include_directories(test_ThXalphaPotential PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_include_directories(test_ThXalphaPotential SYSTEM PRIVATE ${EIGEN_DIR})
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test_ThXalphaPotential PRIVATE -Wall -Wextra)
+endif()
+
+add_test(NAME ThXalphaPotential COMMAND test_ThXalphaPotential)
