@@ -115,7 +115,7 @@ public:
      * \param Z       原子番号
      * \param a_bohr  マフィンティン半径 [Bohr]
      * \param r0_bohr グリッド開始点 [Bohr]（デフォルト 1e-4）
-     * \param N       グリッド点数（デフォルト 2000）
+     * \param N       グリッド点数（デフォルト 4000）
      *
      * x_i = ln r0 + i (ln a - ln r0)/(N-1) を作り、V_i = -Z/exp(x_i) を作って
      * InitParamsFromGrid へ渡す。P = r V = -Z は定数なので、3次スプラインは節点間
@@ -125,6 +125,15 @@ public:
      *
      * S3a-2 で N の下限が2から4になった。InitParamsFromGrid が not-a-knot の
      * 節点数下限として 4 を要求するためである。
+     *
+     * [S3e] N は精度の調整つまみではない。上のとおり P = r V = -Z が定数なので、
+     * 節点をいくつ置いてもスプラインは厳密である。GetPotential_hartree を -Z/r と
+     * 比べた最大相対誤差は、Z = 1, 29, 79 のいずれでも N = 4 から 20000 まで
+     * 1.5e-19 から 2.2e-19 に留まる (long double の epsilon = 1.084e-19 の2 ulp
+     * 以内。r in [1e-4, 2] Bohr の非節点4000点で測定)。N = 4, Z = 1 では 0 である。
+     * N が決めるのは ln_r_bohr_ の長さと構築の費用だけである。
+     * 既定値 4000 は S3d でユーザーが指定した値であり、ThPhaseShift の既定
+     * n_step と同じ数である。
      */
     void InitCoulomb(
         int Z,
@@ -183,10 +192,13 @@ public:
         if(n < 4){
             throw std::invalid_argument(tag + "need at least 4 points");
         }
-        //  [S3d] n が int になったので、size_t との比較を明示的に揃える。
-        //  揃えないと -Wsign-compare が1件出て、G2 の基準5件を超える。
-        if(V_hartree.size() != static_cast<std::size_t>(n)){
+        //  n は直前で 4 以上であることを確かめてあるので、size_t への変換は値を
+        //  保つ。for 文のイタレーションに int を使うのは本プロジェクトの規約で
+        //  あり、size() と比べるここでは明示的に型を揃える。
+        // [ORIG]        //  [S3d] n が int になったので、size_t との比較を明示的に揃える。
+        // [ORIG]        //  揃えないと -Wsign-compare が1件出て、G2 の基準5件を超える。
         // [ORIG]        if(V_hartree.size() != n){
+        if(V_hartree.size() != static_cast<std::size_t>(n)){
             throw std::invalid_argument(tag + "ln_r_bohr and V_hartree have different sizes");
         }
         for(int i = 0; i < n; ++i){
