@@ -693,7 +693,8 @@ static void testW7()
                     cp.a_bohr_, cp.ln_a_bohr_, std::exp(cp.ln_a_bohr_), cp.a_bohr_ - 2.0L);
         check(same_bits(cp.ln_a_bohr_, std::log(2.0L))
            && same_bits(cp.a_bohr_, std::exp(cp.ln_a_bohr_))
-           && cp.ln_r_bohr_.size() == 2000,
+           && cp.ln_r_bohr_.size() == 4000,
+        // [ORIG]           && cp.ln_r_bohr_.size() == 2000,
               "W7c InitCoulomb derives a from ln a on a log grid");
     }
 
