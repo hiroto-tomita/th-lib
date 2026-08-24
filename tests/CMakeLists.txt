@@ -87,3 +87,12 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 add_test(NAME ThXalphaPotential COMMAND test_ThXalphaPotential)
+
+add_executable(test_ThRadialEngine test_ThRadialEngine.cpp)
+target_include_directories(test_ThRadialEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_include_directories(test_ThRadialEngine SYSTEM PRIVATE ${EIGEN_DIR})
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(test_ThRadialEngine PRIVATE -Wall -Wextra)
+endif()
+
+add_test(NAME ThRadialEngine COMMAND test_ThRadialEngine)
