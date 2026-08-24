@@ -166,7 +166,7 @@ inline std::vector<long double> _cumulative(const std::vector<long double> &f,
 /*!
  * \brief 球対称密度が作る静電ポテンシャル V_H(r) [Hartree] を返す。
  *
- * \param ln_r_bohr 等間隔の対数格子 x = ln(r/Bohr)
+ * \param ln_r_bohr 等間隔の対数格子 x = ln(r/Bohr)。等間隔は [S3c] で検査する
  * \param n_bohr3   同じ格子上の電子密度 [1/Bohr^3]。非負であること
  *
  * 内側の累積積分が囲まれた電荷 Q(r)、外側の残りが外殻からの寄与である。
@@ -188,6 +188,18 @@ inline std::vector<long double> Hartree_hartree(
         if(n_bohr3[i] < 0.0L) throw std::invalid_argument(tag + "density must be non-negative");
         if(i > 0 && !(ln_r_bohr[i] > ln_r_bohr[i-1])){
             throw std::invalid_argument(tag + "ln_r_bohr is not strictly increasing");
+        }
+    }
+    //  [S3c] 等間隔であることを要求する。以下は全区間に h = x[1] - x[0] を使うので、
+    //  非等間隔格子では例外を送出せずに誤った値を返していた (S3bレビュー M3)。
+    //  判定式は ThRadialBoundState::_validate と揃える。
+    {
+        const long double h0 = ln_r_bohr[1] - ln_r_bohr[0];
+        for(std::size_t i = 1; i < N; ++i){
+            const long double hi = ln_r_bohr[i] - ln_r_bohr[i-1];
+            if(std::fabs(hi - h0) > 1.0e-12L * h0){
+                throw std::invalid_argument(tag + "ln_r_bohr is not a uniform grid");
+            }
         }
     }
     const long double h  = ln_r_bohr[1] - ln_r_bohr[0];
@@ -313,6 +325,9 @@ struct ScfResult
     int         iterations   = 0;
     long double max_dV_hartree = 0.0L;       //!< 最後の反復での V_orb の最大変化
     long double electrons    = 0.0L;         //!< Integral[ n 4 pi r^2 dr ]。Z に一致するべき値
+    // [S3c] 求積は _cumulative (4点Gregory) である。束縛状態の規格化に使う
+    // ThRadialBoundState::_integrate (合成Simpson) とは別経路なので、両者の
+    // 離散化差 (Z <= 92、N = 1200 で 1e-8 級) がそのまま Z からのずれに出る。
     bool        converged    = false;
 };
 
@@ -331,7 +346,8 @@ inline void _apply_latter(const std::vector<long double> &ln_r_bohr,
 /*!
  * \brief 原子番号 Z の中性原子について Xα の自己無撞着場を解く。
  *
- * \param ln_r_bohr 等間隔の対数格子。内端 <= 1e-4 Bohr、外端 >= 20 Bohr を要求する
+ * \param ln_r_bohr 等間隔の対数格子。内端 <= 1e-4 Bohr、外端 >= 20 Bohr を要求する。
+ *                  等間隔でない場合は本関数の名前で std::invalid_argument を送出する
  * \param Z         原子番号。1 <= Z <= 92
  * \param alpha     Xα の係数。0 <= alpha <= 1
  * \param mix       ポテンシャルの線形混合係数
@@ -365,6 +381,18 @@ inline ScfResult Solve(const std::vector<long double> &ln_r_bohr,
         if(!std::isfinite(ln_r_bohr[i])) throw std::invalid_argument(tag + "non-finite ln_r_bohr");
         if(i > 0 && !(ln_r_bohr[i] > ln_r_bohr[i-1])){
             throw std::invalid_argument(tag + "ln_r_bohr is not strictly increasing");
+        }
+    }
+    //  [S3c] 等間隔であることを要求する。ThRadialBoundState と Hartree_hartree の
+    //  双方が等間隔を前提とするので、入口で弾いて呼び出した関数名で送出する。
+    //  以前は ThRadialBoundState::SeedEigenvalues の名前で送出されていた。
+    {
+        const long double h0 = ln_r_bohr[1] - ln_r_bohr[0];
+        for(std::size_t i = 1; i < N; ++i){
+            const long double hi = ln_r_bohr[i] - ln_r_bohr[i-1];
+            if(std::fabs(hi - h0) > 1.0e-12L * h0){
+                throw std::invalid_argument(tag + "ln_r_bohr is not a uniform grid");
+            }
         }
     }
     if(std::exp(ln_r_bohr.front()) > kGridRMinMax){
@@ -498,7 +526,13 @@ inline ScfResult Solve(const std::vector<long double> &ln_r_bohr,
     for(std::size_t i = 0; i < N; ++i){
         w[i] = res.n_bohr3[i] * 4.0L * pi * r[i] * r[i] * r[i];   //  n 4 pi r^2 dr = ... r dx
     }
-    res.electrons = ThRadialBoundState::_integrate(w, h);
+    //  [S3c] 求積を Poisson 側の _cumulative へ移す。_polish が _integrate で
+    //  u を規格化しているため、ここで _integrate を使うと res.electrons が恒等的に
+    //  sum q_s = Z となり、電子数の検査が検出力を持たなかった (S3bレビュー M2)。
+    //  _cumulative は V_H の内側項が使う求積そのものなので、返す電子数は実際に
+    //  V_H へ入った電荷と対応する。規格化を担う _integrate とは別経路になる。
+    res.electrons = _cumulative(w, h).back();
+    // [ORIG]    res.electrons = ThRadialBoundState::_integrate(w, h);
     return res;
 }
 

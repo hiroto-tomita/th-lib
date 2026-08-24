@@ -57,7 +57,42 @@ static std::vector<LD> MakeCoulomb(const std::vector<LD> &x, int Z)
     return V;
 }
 
-//! Integral[ u^2 r^p dx ] の Simpson 積分。p=1 で規格化、p=2 で <r> になる。
+//! 等間隔の合成Boole則。4区間ごとに 2h/45 (7, 32, 12, 32, 7)、6次精度である。
+/*!
+ * [S3c] ThRadialBoundState::_integrate を検査から呼ぶのをやめた。
+ * _polish は _integrate で u を規格化しているので、検査側が同じ関数を呼ぶと
+ * 「規格化されている」の判定が恒等式になり、_integrate に誤りが入っても
+ * 永久に通る (S3bレビュー M2)。実測では _integrate の返り値に10%の系統誤差を
+ * 注入しても9項目すべてが [ OK ] であった。
+ *
+ * 本関数は _integrate と次数も重みも実装も共有しない。合成Simpson則が4次、
+ * 本関数が6次である。したがって B3a と B4a は _integrate の誤りに反応する。
+ *
+ * 端数区間は _integrate と同じ方針を採らない。4区間の板を取れるだけ取り、
+ * 残り1区間は台形則、2区間はSimpson則、3区間はSimpson 3/8則で埋める。
+ */
+static LD Quadrature(const std::vector<LD> &f, LD h)
+{
+    const std::size_t N = f.size();
+    if(N < 2) return 0.0L;
+    LD s = 0.0L;
+    std::size_t i = 0;
+    for(; i + 4 < N; i += 4){
+        s += (2.0L * h / 45.0L) * (7.0L*f[i] + 32.0L*f[i+1] + 12.0L*f[i+2]
+                                   + 32.0L*f[i+3] + 7.0L*f[i+4]);
+    }
+    const std::size_t rest = N - 1 - i;              // 残りの区間数。0 から 3
+    if(rest == 1){
+        s += 0.5L * h * (f[i] + f[i+1]);
+    }else if(rest == 2){
+        s += (h / 3.0L) * (f[i] + 4.0L*f[i+1] + f[i+2]);
+    }else if(rest == 3){
+        s += (3.0L * h / 8.0L) * (f[i] + 3.0L*f[i+1] + 3.0L*f[i+2] + f[i+3]);
+    }
+    return s;
+}
+
+//! Integral[ u^2 r^p dx ]。p=1 で規格化、p=2 で <r> になる。
 static LD Moment(const std::vector<LD> &x, const std::vector<LD> &u, int p)
 {
     std::vector<LD> w(x.size());
@@ -65,7 +100,8 @@ static LD Moment(const std::vector<LD> &x, const std::vector<LD> &u, int p)
         const LD r = std::exp(x[i]);
         w[i] = u[i] * u[i] * std::pow(r, static_cast<LD>(p));
     }
-    return ThRadialBoundState::_integrate(w, x[1] - x[0]);
+    return Quadrature(w, x[1] - x[0]);
+    // [ORIG]    return ThRadialBoundState::_integrate(w, x[1] - x[0]);
 }
 
 // =====================================================================
@@ -113,7 +149,13 @@ static void testB1()
     check(worst_eps < 2.0e-7L,  "B1b the eigenvalues match -Z^2/(2n^2)");
     check(node_bad == 0,        "B2a the node count equals n-l-1");
     check(worst_r < 3.0e-7L,    "B3a <r> matches {3n^2 - l(l+1)}/(2Z)");
-    check(worst_norm < 1.0e-16L,"B4a the returned u is normalized to unity");
+    //  [S3c] 閾値を 1.0e-16 から 5.0e-15 へ緩めた。_polish は合成Simpson則で
+    //  規格化するので、6次のBoole則で測り直すと両求積の差がそのまま残差に出る。
+    //  実測の最悪は 1.30202e-15 で、旧実装の 7.58942e-19 から3桁上がった。
+    //  緩んでも検出力は上がっている。旧実装は _integrate に10%の系統誤差を
+    //  注入しても通ったが、本実装は 0.1 級の残差として落ちる。
+    check(worst_norm < 5.0e-15L,"B4a the returned u is normalized to unity");
+    // [ORIG]    check(worst_norm < 1.0e-16L,"B4a the returned u is normalized to unity");
 }
 
 // =====================================================================
