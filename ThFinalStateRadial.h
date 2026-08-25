@@ -287,8 +287,8 @@ inline Result CalcWithPotential(const Params &p, const ThAtomicPotential &pot)
     Validate(p);
     //  [S7c] 数表が空でないことも見る。下の x_min が front() を呼ぶためである。
     //  ThAtomicPotential::GetPotential_hartree も同じ2条件で守っている。
-    if(!pot.SplineP().IsReady() || pot.ln_r_bohr_.empty()){
 // [ORIG]     if(!pot.SplineP().IsReady()){
+    if(!pot.SplineP().IsReady() || pot.ln_r_bohr_.empty()){
         throw std::invalid_argument(tag + "the potential is not initialized");
     }
     if(std::fabs(pot.a_bohr_ - p.a_bohr) > 1.0e-15L * p.a_bohr){

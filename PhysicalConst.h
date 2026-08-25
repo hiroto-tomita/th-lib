@@ -83,16 +83,28 @@ inline constexpr long double bohr_to_angst = 0.529177210903L;
 /*
  *  ThMultipleScattering と ThMspeaStage1 は double で計算する。
  *
- *  式を 1.0 / static_cast<double>(x) の形に固定するのは、S7a 以前に
- *  ThMultipleScattering が持っていた式と字面が同一だからである。cnst への移設が
- *  値を保つことが、測定ではなく字面から従う。
+ *  式を 1.0 / static_cast<double>(x) の形に固定するのは、S7a (3af24a3) が
+ *  ThMultipleScattering へ導入し S7c (61acb07) がここへ移した式と字面が同一
+ *  だからである。cnst への移設が値を保つことが、測定ではなく字面から従う。
+ *  S7a より前 (74074cd) の式は 1.0 / 0.529177 と 1.0 / 27.2114 で、static_cast も
+ *  無ければ被除数の桁数も違い、値も相対 4.0e-7 ずれる。参照先を取り違えないこと。
  *
- *  この2定数については、long double で逆数を取ってから double へ落としても
- *  結果は変わらない。実測 (コンパイル時の定数畳み込みと volatile 経由の実行時
- *  評価の双方) で bohr が 3ffe3c5175faa1ce、hartree が 3fa2d0cea1ca09c4 と
- *  全ビット一致する。ただしこれはこの2つの値の性質であって一般則ではない。
- *  x = 1 + i * 1e-7 を走査すると A != B になる x はすぐ見つかる。式を変える
- *  場合は測り直すこと。
+ *  以下 A = 1.0 / static_cast<double>(x)、B = static_cast<double>(1.0L / x) と
+ *  書く。この2定数については A と B が一致する。実測 (コンパイル時の定数畳み込みと
+ *  volatile 経由の実行時評価の双方) で bohr が 3ffe3c5175faa1ce、hartree が
+ *  3fa2d0cea1ca09c4 と全ビット一致する。ただしこれはこの2つの値の性質であって
+ *  一般則ではない。x = 1 + i * 1e-7 を走査すると A != B になる x はすぐ見つかる
+ *  (i = 1, 2, 3 など) 。式を変える場合は測り直すこと。
+ *
+ * [ORIG] *  式を 1.0 / static_cast<double>(x) の形に固定するのは、S7a 以前に
+ * [ORIG] *  ThMultipleScattering が持っていた式と字面が同一だからである。cnst への移設が
+ * [ORIG] *  値を保つことが、測定ではなく字面から従う。
+ * [ORIG] *  この2定数については、long double で逆数を取ってから double へ落としても
+ * [ORIG] *  結果は変わらない。実測 (コンパイル時の定数畳み込みと volatile 経由の実行時
+ * [ORIG] *  評価の双方) で bohr が 3ffe3c5175faa1ce、hartree が 3fa2d0cea1ca09c4 と
+ * [ORIG] *  全ビット一致する。ただしこれはこの2つの値の性質であって一般則ではない。
+ * [ORIG] *  x = 1 + i * 1e-7 を走査すると A != B になる x はすぐ見つかる。式を変える
+ * [ORIG] *  場合は測り直すこと。
  *
  * [ORIG] *  ThMultipleScattering と ThMspeaStage1 は double で計算する。逆数を long double
  * [ORIG] *  で取ってから double へ落とすと、double へ落としてから逆数を取る場合と 1 ulp

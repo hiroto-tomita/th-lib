@@ -422,7 +422,7 @@ public:
     }
 
     /*!
-     * rief 原子単位系へ換算する。ln(r/m) -> ln(r/Bohr)、eV -> Hartree。
+     * \brief 原子単位系へ換算する。ln(r/m) -> ln(r/Bohr)、eV -> Hartree。
      *
      * 1 Bohr = cnst::bohr_to_angst * 1e-10 m、1 Hartree = cnst::hartree_to_ev eV である。
      * 定数は PhysicalConst.h にある。
