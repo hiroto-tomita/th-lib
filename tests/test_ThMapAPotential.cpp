@@ -79,7 +79,7 @@ static ThAPotential make_table(std::size_t n, LD z = 29.0L,
     ap.atom_element_ = "Cu";
     ap.material_     = "Cu";
     ap.comment_      = "generated for test";
-    const LD bohr_m = kBohrToAngst * 1.0e-10L;
+    const LD bohr_m = BOHR_TO_ANGST * 1.0e-10L;
     for(std::size_t i = 0; i < n; ++i){
         const LD lnr = ln_r0 + step * static_cast<LD>(i);
         const LD r   = std::exp(lnr);
@@ -88,7 +88,7 @@ static ThAPotential make_table(std::size_t n, LD z = 29.0L,
         // [ORIG] ap.ln_r_.push_back(lnr);
         ap.r_meter_ .push_back(r);
         // [ORIG] ap.r_m_ .push_back(r);
-        ap.V_eV_.push_back(-z / r_bohr * kHartreeToEV);
+        ap.V_eV_.push_back(-z / r_bohr * HARTREE_TO_EV);
     }
     return ap;
 }
@@ -587,14 +587,14 @@ static void testV4()
 static void testV5()
 {
     ThAPotential ap;
-    const LD bohr_m    = kBohrToAngst * 1.0e-10L;
+    const LD bohr_m    = BOHR_TO_ANGST * 1.0e-10L;
     const LD ln_bohr_m = std::log(bohr_m);
     ap.r_meter_ .push_back(bohr_m);              // ちょうど 1 Bohr
     ap.ln_r_meter_.push_back(ln_bohr_m);
-    ap.V_eV_.push_back(-kHartreeToEV);           // ちょうど -1 Hartree
+    ap.V_eV_.push_back(-HARTREE_TO_EV);          // ちょうど -1 Hartree
     ap.r_meter_ .push_back(2.0L * bohr_m);
     ap.ln_r_meter_.push_back(ln_bohr_m + std::log(2.0L));
-    ap.V_eV_.push_back(-0.5L * kHartreeToEV);
+    ap.V_eV_.push_back(-0.5L * HARTREE_TO_EV);
 
     std::vector<LD> lx, vh;
     ap.ToAtomicUnits(lx, vh);

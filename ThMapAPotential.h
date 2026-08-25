@@ -423,8 +423,10 @@ public:
     /*!
      * rief 原子単位系へ換算する。ln(r/m) -> ln(r/Bohr)、eV -> Hartree。
      *
-     * 1 Bohr = kBohrToAngst * 1e-10 m、1 Hartree = kHartreeToEV eV である。
-     * 定数は ThAtomicPotential.h にある。
+     * 1 Bohr = BOHR_TO_ANGST * 1e-10 m、1 Hartree = HARTREE_TO_EV eV である。
+     * 定数は ThMacro.h にある。
+     * [ORIG]      * 1 Bohr = kBohrToAngst * 1e-10 m、1 Hartree = kHartreeToEV eV である。
+     * [ORIG]      * 定数は ThAtomicPotential.h にある。
      *
      * 返すのは r [Bohr] ではなく ln r である。ThAtomicPotential::InitParamsFromGrid が
      * ln r 格子を取るためで、r が要る側は exp で導ける。ln r を正とする方針に従う。
@@ -448,13 +450,15 @@ public:
         if(V_eV_.size() != ln_r_meter_.size()){
             throw std::invalid_argument(tag + "ln_r_meter_ and V_eV_ have different sizes");
         }
-        const long double bohr_m    = kBohrToAngst * 1.0e-10L;
+        const long double bohr_m    = BOHR_TO_ANGST * 1.0e-10L;
+// [ORIG]         const long double bohr_m    = kBohrToAngst * 1.0e-10L;
         const long double ln_bohr_m = std::log(bohr_m);
         out_ln_r_bohr.assign(ln_r_meter_.size(), 0.0L);
         out_V_hartree.assign(ln_r_meter_.size(), 0.0L);
         for(std::size_t i = 0; i < ln_r_meter_.size(); ++i){
             out_ln_r_bohr[i] = ln_r_meter_[i] - ln_bohr_m;
-            out_V_hartree[i] = V_eV_[i] / kHartreeToEV;
+            out_V_hartree[i] = V_eV_[i] / HARTREE_TO_EV;
+// [ORIG]             out_V_hartree[i] = V_eV_[i] / kHartreeToEV;
         }
         // [ORIG] /*!
         // [ORIG] * \brief 原子単位系へ換算する。meter -> Bohr、eV -> Hartree。

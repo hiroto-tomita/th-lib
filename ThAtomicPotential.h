@@ -6,8 +6,10 @@
  * \brief Muffin-tin atomic potential in atomic units.
  *
  * Unit system: ATOMIC UNITS (a.u.)
- *   Length  : Bohr  (a0 = 5.29177e-11 m)
- *   Energy  : Hartree  (1 H = 27.2114 eV)
+ *   Length  : Bohr  (a0 = 5.29177210903e-11 m)
+ * [ORIG] *   Length  : Bohr  (a0 = 5.29177e-11 m)
+ *   Energy  : Hartree  (1 H = 27.211386245988 eV)
+ * [ORIG] *   Energy  : Hartree  (1 H = 27.2114 eV)
  *   Charge  : elementary charge  e = 1
  *   Mass    : electron mass  m_e = 1
  *   hbar    : 1
@@ -15,9 +17,12 @@
  * Coulomb potential: V(r) = -Z / r  [Hartree],  r in Bohr
  * Muffin-tin model: V(r) = -Z/r for r <= a_bohr,  V(r) = 0 for r > a_bohr.
  *
- * Conversion constants (for display):
- *   1 Hartree = 27.2114 eV
- *   1 Bohr    = 0.529177 Angstrom
+ * Conversion constants (ThMacro.h, CODATA 2018):
+ *   1 Hartree = 27.211386245988 eV
+ *   1 Bohr    = 0.529177210903 Angstrom
+ * [ORIG] * Conversion constants (for display):
+ * [ORIG] *   1 Hartree = 27.2114 eV
+ * [ORIG] *   1 Bohr    = 0.529177 Angstrom
  *
  * =========================================================
  *  数表の持ち方
@@ -74,6 +79,7 @@
  */
 
 #include "ThCubicSpline.h"
+#include "ThMacro.h"
 
 #include <vector>
 #include <cmath>
@@ -81,9 +87,12 @@
 #include <stdexcept>
 #include <string>
 
-//! 変換定数 (表示用)
-constexpr long double kHartreeToEV = 27.2114L;   // 1 Hartree = 27.2114 eV
-constexpr long double kBohrToAngst = 0.529177L;  // 1 Bohr = 0.529177 Angstrom
+//  [S7a] 換算定数は ThMacro.h へ一元化した。HARTREE_TO_EV と BOHR_TO_ANGST を使う。
+//  ThMultipleScattering.h が同じ量を独立に持っており、片方だけ精度を上げると
+//  単位系の混在になるためである。
+// [ORIG] //! 変換定数 (表示用)
+// [ORIG] constexpr long double kHartreeToEV = 27.2114L;   // 1 Hartree = 27.2114 eV
+// [ORIG] constexpr long double kBohrToAngst = 0.529177L;  // 1 Bohr = 0.529177 Angstrom
 
 /*!
  * \brief マフィンティン型原子ポテンシャルを保持するクラス（原子単位系）。

@@ -71,9 +71,10 @@
 // [ORIG] #include "ThElectronScattering.h"
 #include "ThPhaseShift.h"
 
-#ifndef M_PI
-#  define M_PI 3.14159265358979323846
-#endif
+//  [S7a] M_PI のシムは ThMacro.h へ集めた。ThAtomicPotential.h 経由で届く。
+// [ORIG] #ifndef M_PI
+// [ORIG] #  define M_PI 3.14159265358979323846
+// [ORIG] #endif
 
 /*!
  * \brief 多重散乱モデル (s波エミッタ + マフィンティン散乱体)。
@@ -88,8 +89,12 @@ public:
     using VecR  = Eigen::VectorXd;
     using Mat3R = Eigen::Matrix<double, Eigen::Dynamic, 3>;
 
-    static constexpr double kBohrPerAngstrom = 1.0 / 0.529177;
-    static constexpr double kHartreePerEV    = 1.0 / 27.2114;
+    //  [S7a] 値は ThMacro.h の CODATA 2018 から導く。本クラスの演算は double なので
+    //  ここで落とす。名前の頭文字の k を外して大文字のスネークケースへ揃えた。
+    static constexpr double BOHR_PER_ANGSTROM = 1.0 / static_cast<double>(BOHR_TO_ANGST);
+    static constexpr double HARTREE_PER_EV    = 1.0 / static_cast<double>(HARTREE_TO_EV);
+// [ORIG]     static constexpr double kBohrPerAngstrom = 1.0 / 0.529177;
+// [ORIG]     static constexpr double kHartreePerEV    = 1.0 / 27.2114;
 
     // ============================================================
     // [2026-07-18] 詳細ログ
@@ -284,7 +289,8 @@ public:
         ThAtomicPotential pot;
         pot.InitCoulomb(Z, (long double)aMt_bohr);
         // E = k^2/2 (原子単位) より k = sqrt(2E)
-        const long double k = std::sqrt(2.0L*(long double)(Ek_eV*kHartreePerEV));
+        const long double k = std::sqrt(2.0L*(long double)(Ek_eV*HARTREE_PER_EV));
+// [ORIG]         const long double k = std::sqrt(2.0L*(long double)(Ek_eV*kHartreePerEV));
         ThPhaseShift ps;
         VecR delta(lmax + 1);
         for(int l = 0; l <= lmax; ++l)
@@ -467,7 +473,8 @@ public:
     void LogModelSetup() const
     {
         if(!IsLogging()) return;
-        const double Ek = 0.5*k_*k_/kHartreePerEV;
+        const double Ek = 0.5*k_*k_/HARTREE_PER_EV;
+// [ORIG]         const double Ek = 0.5*k_*k_/kHartreePerEV;
         LogRaw("k = %.4f 1/Bohr (Ek = %.1f eV)、lmax = %d、nL = %d、"
                       "lmax2 = %d、nL2 = %d", k_, Ek, lmax_, nL_, lmax2_, nL2_);
         LogRaw("結合テンソル: %ld x %ld、非零 %ld (%.2f%%)、構築 %.1f ms",

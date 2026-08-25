@@ -126,7 +126,8 @@ public:
         const Eigen::Index Ns = pts.rows();
         const Eigen::Index Np = khat.cols();
         const double scale = Iobs.mean();
-        const double minSep_bohr = prm.minSep_A * ThMultipleScattering::kBohrPerAngstrom;
+        const double minSep_bohr = prm.minSep_A * ThMultipleScattering::BOHR_PER_ANGSTROM;
+// [ORIG]         const double minSep_bohr = prm.minSep_A * ThMultipleScattering::kBohrPerAngstrom;
 
         // [M3] ピーク数の安全上限 (事前情報ではない): 格子のbounding boxを
         // 分離半径minSep/2の球で充填できる個数。平均場の共鳴発散を防ぐ。

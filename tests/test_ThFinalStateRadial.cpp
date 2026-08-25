@@ -1,8 +1,8 @@
 /*!
- * \file test_ThRadialEngine.cpp
- * \brief ThRadialEngine の受け入れ検査。ctest から実行する。
+ * \file test_ThFinalStateRadial.cpp
+ * \brief ThFinalStateRadial の受け入れ検査。ctest から実行する。
  *
- * 検査関数は7本である。check() の呼び出しはこれより多い。
+ * 検査関数は10本である。check() の呼び出しはこれより多い。
  *
  *   E1 接続条件。球内の対数微分と球外解の対数微分が一致すること
  *   E2 振幅の連続性と曲線の整合
@@ -12,6 +12,8 @@
  *   E7 ポテンシャルの領域外規約と内端の極限
  *   E8 ポテンシャルの選択が効くこと (診断)
  *   E9 引数検査
+ *   E10 新規出力 (exp2i_delta、scale_inside、単位換算) の絶対値を固定する
+ *   E11 r0 が数表の内端を下回るときの契約
  *
  * 試験関数の選定について。E1 は接続条件そのものを独立に組み直して照合する。
  * 球外解 R = cos(delta) j_l - sin(delta) y_l の対数微分は
@@ -25,14 +27,26 @@
  * E5 はグラフ3の主眼にあたる。位相シフトが節の位置のずれとして現れることを、
  * 遠方の節を実際に拾って delta/k と突き合わせる形で確かめる。
  *
+ * E10 は S6 のレビューの major-1 を閉じるために S7a で加えた。E1 から E9 が触る
+ * のは delta_rad、k_bohr_inv、4本の曲線だけで、exp2i_delta と scale_inside は
+ * 1度も読まれていなかった。k についても、E1 から E9 が見ているのは実装と同じ k を
+ * 共有した上での整合関係なので、k が一様に誤っていても全項目が通る。実際に
+ * kHartreeToEV を 27.2114 から 27.2 へ変える変異 (k に 2.5e-4 の誤り) が18項目を
+ * 素通りした。E10 は3つとも、実装が使う経路を共有しない参照と突き合わせる。
+ *
+ * E11 は同じく major-2 を閉じるために加えた。r0_bohr が数表の内端を下回ると
+ * GetPotential_hartree が先頭値を返し、グラフ2 が芯の内側で定数になる。
+ *
  * Eigen と std のみに依存する (ThXalphaPotential 経由)。
  *
  * 終了コードは失敗0で0、それ以外で1である。
  */
 
-#include "ThRadialEngine.h"
+#include "ThFinalStateRadial.h"
 
+#include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdio>
 #include <limits>
@@ -40,7 +54,8 @@
 #include <vector>
 
 typedef long double LD;
-namespace RE = ThRadialEngine;
+//  RE は ThFinalStateRadial の別名である。識別子は S7a の改名でも据え置いた。
+namespace RE = ThFinalStateRadial;
 
 static int g_fail = 0;
 static void check(bool ok, const char *tag)
@@ -49,7 +64,6 @@ static void check(bool ok, const char *tag)
     if(!ok) ++g_fail;
 }
 
-static const LD kPi = 3.14159265358979323846264338327950288L;
 
 //! 球外解の対数微分を閉形式で作る。実装が使う経路と共有しない。
 static LD GammaOutside(int l, LD k, LD a, LD delta)
@@ -100,7 +114,19 @@ static void testE1()
     }
     std::printf("      E1 cases = %d  worst |d gamma / gamma| = %.6Lg\n", cases, worst);
     check(cases == 48, "E1a every combination is computed");
-    check(worst < 1.0e-17L,
+    //  [S7a] 閾値を 1.0e-17 から 1.0e-16 へ広げた。
+    //  旧閾値は実測 2.1956e-18 に対して余裕が 4.5 倍しか無く、S6 のレビューの
+    //  nit-3 が偽陽性を懸念していた。実際、換算定数を CODATA 2018 へ揃えて k が
+    //  相対 2.5e-7 動いただけで 5.85455e-18 へ 2.7 倍になった。余裕は 1.7 倍である。
+    //
+    //  この量の床は RK4 を n_step = 4000 回回した丸めの累積で決まる。乱歩的な
+    //  積み上がりを取れば sqrt(4000) * eps = 6.9e-18 で、実測はこの水準にある。
+    //  1.0e-16 はこれに対して 17 倍の余裕であり、条件を少し動かしても落ちない。
+    //
+    //  旧閾値は k を 1% 変える変異 (4.3e-17) を副次的に捕まえていたが、これは
+    //  k を拘束した結果ではなく余裕が小さかったことの副作用である (0.02% の
+    //  変異は旧閾値でも通った) 。k の絶対値は S7a で加えた E10c が押さえる。
+    check(worst < 1.0e-16L,
           "E1b the inside log derivative matches the outside solution at r = a");
 }
 
@@ -244,7 +270,7 @@ static void testE5()
     for(std::size_t i = 0; i < r.free_wave.size(); ++i){
         const LD rr = r.free_wave.r_bohr[i];
         if(rr < 100.0L || rr > 200.0L) continue;
-        const LD ref = std::sin(k * rr - 0.5L * kPi * (LD)p.final_state_l) / k;
+        const LD ref = std::sin(k * rr - 0.5L * TH_PI * (LD)p.final_state_l) / k;
         worst_f = std::max(worst_f, std::fabs(r.free_wave.y[i] - ref));
         amp_f   = std::max(amp_f,   std::fabs(r.free_wave.y[i]));
     }
@@ -345,6 +371,180 @@ static void testE9()
     check(accepted == 1,      "E9b kCoulomb ignores alpha and accepts Z = 0");
 }
 
+
+// =====================================================================
+//  E10 : 新規出力の絶対値を固定する (S6 major-1)
+// =====================================================================
+static void testE10()
+{
+    const int Zs[3] = { 1, 29, 79 };
+    const LD  as[2] = { 1.2L, 2.5L };
+    const int ls[4] = { 0, 1, 2, 4 };
+    const LD  Es[2] = { 20.0L, 500.0L };
+
+    //  --- E10a : exp2i_delta を Hankel 形の別経路と突き合わせる ---
+    //  実装は std::polar(1, 2 delta) で作る。係数2を1に落としても絶対値は1のままな
+    //  ので、絶対値の検査には検出力が無い。ComputeExp2iDeltaAtL は N と D から
+    //  -conj(N + iD)/(N + iD) を組むので、経路を共有しない。
+    LD worst_e = 0.0L;
+    int n_e = 0;
+    //  --- E10b : scale_inside の値と適用を別々に固定する ---
+    LD worst_v = 0.0L, worst_a = 0.0L;
+    int n_b = 0, bitwise_b = 0;
+
+    for(int zi = 0; zi < 3; ++zi)
+    for(int ai = 0; ai < 2; ++ai){
+        RE::Params base;
+        base.Z = Zs[zi]; base.a_bohr = as[ai]; base.form = RE::kXalpha;
+        ThAtomicPotential pot;
+        RE::BuildPotential(base, pot);
+
+        for(int li = 0; li < 4; ++li){
+            for(int ei = 0; ei < 2; ++ei){
+                RE::Params p = base;
+                p.final_state_l = ls[li];
+                p.Ek_eV         = Es[ei];
+                const RE::Result r = RE::CalcWithPotential(p, pot);
+
+                ThPhaseShift ps;
+                const std::complex<LD> ref =
+                    ps.ComputeExp2iDeltaAtL(pot, p.final_state_l, r.k_bohr_inv,
+                                            p.r0_bohr, p.n_step_inside, false);
+                worst_e = std::max(worst_e, std::abs(r.exp2i_delta - ref));
+                ++n_e;
+            }
+
+            //  値の照合。R_out(a) を delta と k から閉形式で組み、球内の生の解で割る。
+            //  Result::R_outside を経由しないので、報告値だけを変える変異を捕まえる。
+            RE::Params p = base;
+            p.final_state_l = ls[li];
+            const RE::Result r = RE::CalcWithPotential(p, pot);
+
+            ThPhaseShift ps2;
+            ps2.ComputePhaseShiftAtL(pot, p.final_state_l, r.k_bohr_inv,
+                                     p.r0_bohr, p.n_step_inside, true);
+            const ThPhaseShift::Profile &pf = ps2.GetProfile();
+            const LD x_a   = pf.ln_r.back();
+            const LD R_raw = std::exp((LD)p.final_state_l * x_a) * pf.L.back();
+
+            std::vector<LD> jb, yb;
+            const LD ka = r.k_bohr_inv * p.a_bohr;
+            ThBessel::sf_sph_bessel (p.final_state_l, ka, jb);
+            ThBessel::sf_sph_neumann(p.final_state_l, ka, yb);
+            const std::size_t L = (std::size_t)p.final_state_l;
+            const LD R_out = std::cos(r.delta_rad) * jb[L] - std::sin(r.delta_rad) * yb[L];
+            const LD want  = R_out / R_raw;
+            worst_v = std::max(worst_v, std::fabs((r.scale_inside - want) / want));
+
+            //  適用の照合。報告値が実際に球内解へ掛かっていること。
+            const LD applied = r.scale_inside * R_raw;
+            if(applied == r.R_inside.y.back()) ++bitwise_b;
+            worst_a = std::max(worst_a,
+                               std::fabs((applied - r.R_inside.y.back()) / r.R_inside.y.back()));
+            ++n_b;
+        }
+    }
+    std::printf("      E10a cases = %d  worst |exp2i_delta - Hankel| = %.6Le\n", n_e, worst_e);
+    std::printf("      E10b cases = %d  worst value rel = %.6Le  worst applied rel = %.6Le"
+                "  bitwise %d/%d\n", n_b, worst_v, worst_a, bitwise_b, n_b);
+    check(worst_e < 1.0e-17L, "E10a exp2i_delta agrees with the Hankel form (independent path)");
+    check(worst_v < 1.0e-18L, "E10b1 scale_inside equals R_out(a)/R_in_raw(a) built in closed form");
+    check(worst_a < 1.0e-18L, "E10b2 the reported scale is the one applied to the inside curves");
+
+    //  --- E10c : 単位換算の絶対値 ---
+    //  E1 から E9 は実装と同じ k を共有した上での整合関係しか見ないので、k が一様に
+    //  誤っていても通る。ここだけが k の値そのものを外から拘束する。
+    //  参照はこの検査の中に書いた数値リテラルであり、ThMacro.h を引かない。
+    const LD hartree_ref = 27.211386245988L;    // CODATA 2018
+    const LD bohr_ref    = 0.529177210903L;     // CODATA 2018
+    const LD k100_ref    = 2.71106334030228773749L;   // sqrt(2 * 100 / 27.211386245988)
+
+    RE::Params pk;
+    pk.Z = 29; pk.a_bohr = 2.0L; pk.final_state_l = 1; pk.Ek_eV = 100.0L;
+    const RE::Result rk = RE::Calc(pk);
+    RE::Params pk4 = pk; pk4.Ek_eV = 400.0L;
+    const RE::Result rk4 = RE::Calc(pk4);
+
+    const LD dk    = std::fabs((rk.k_bohr_inv - k100_ref) / k100_ref);
+    const LD ratio = rk4.k_bohr_inv / rk.k_bohr_inv;
+
+    std::printf("      E10c HARTREE_TO_EV = %.21Lg  BOHR_TO_ANGST = %.21Lg\n",
+                HARTREE_TO_EV, BOHR_TO_ANGST);
+    std::printf("      E10c k(100 eV) = %.21Lg  rel diff from the literal = %.6Le\n",
+                rk.k_bohr_inv, dk);
+    std::printf("      E10c k(400)/k(100) = %.21Lg\n", ratio);
+    check(HARTREE_TO_EV == hartree_ref, "E10c1 HARTREE_TO_EV is the CODATA 2018 value");
+    check(BOHR_TO_ANGST == bohr_ref,    "E10c2 BOHR_TO_ANGST is the CODATA 2018 value");
+    check(dk < 1.0e-18L,                "E10c3 k(100 eV) matches sqrt(2 Ek / Hartree) in absolute value");
+    check(std::fabs(ratio - 2.0L) < 1.0e-18L,
+          "E10c4 k scales as sqrt(Ek), independent of the conversion constant");
+}
+
+// =====================================================================
+//  E11 : r0 が数表の内端を下回るときの契約 (S6 major-2)
+// =====================================================================
+static void testE11()
+{
+    int thrown = 0, accepted = 0, wrong_type = 0;
+
+    //  E11a  kXalpha で内端 (kScfRMinBohr = 1e-6 Bohr) を下回ると送出する
+    try{
+        RE::Params p;
+        p.Z = 29; p.a_bohr = 2.0L; p.final_state_l = 1; p.form = RE::kXalpha;
+        p.r0_bohr = 1.0e-7L;
+        RE::Calc(p);
+    }catch(const std::invalid_argument &){ ++thrown; }
+     catch(const std::exception &){ ++wrong_type; }
+
+    //  E11b  境界ちょうどは受理する。ln の丸めが経路によって 1 ulp ずれるので、
+    //  余裕を持たない比較では誤発火する。
+    try{
+        RE::Params p;
+        p.Z = 29; p.a_bohr = 2.0L; p.final_state_l = 1; p.form = RE::kXalpha;
+        p.r0_bohr = RE::kScfRMinBohr;
+        const RE::Result r = RE::Calc(p);
+        const LD rV = r.V_hartree.r_bohr.front() * r.V_hartree.y.front();
+        std::printf("      E11b r0 = kScfRMinBohr accepted, rV(r0) = %.6Lf\n", rV);
+        //  内端で rV が -Z に近いこと。定数へ張り付いていれば大きく外れる。
+        if(std::fabs(rV + 29.0L) < 1.0e-2L) ++accepted;
+    }catch(const std::exception &e){
+        std::printf("      E11b unexpected throw: %s\n", e.what());
+    }
+
+    //  E11c  kCoulomb は InitCoulomb が r0 から格子を張るので制約にならない
+    try{
+        RE::Params p;
+        p.Z = 29; p.a_bohr = 2.0L; p.final_state_l = 1; p.form = RE::kCoulomb;
+        p.r0_bohr = 1.0e-9L;
+        const RE::Result r = RE::Calc(p);
+        const LD rV = r.V_hartree.r_bohr.front() * r.V_hartree.y.front();
+        std::printf("      E11c kCoulomb r0 = 1e-9 accepted, rV(r0) = %.6Lf\n", rV);
+        if(std::fabs(rV + 29.0L) < 1.0e-6L) ++accepted;
+    }catch(const std::exception &e){
+        std::printf("      E11c unexpected throw: %s\n", e.what());
+    }
+
+    //  E11d  外部が用意した pot と食い違う r0 を CalcWithPotential へ渡すと送出する。
+    //  kCoulomb の格子を r0 = 1e-4 で張り、より内側の 1e-6 を要求する。
+    try{
+        RE::Params build;
+        build.Z = 29; build.a_bohr = 2.0L; build.final_state_l = 1;
+        build.form = RE::kCoulomb; build.r0_bohr = 1.0e-4L;
+        ThAtomicPotential pot;
+        RE::BuildPotential(build, pot);
+        RE::Params ask = build; ask.r0_bohr = 1.0e-6L;
+        RE::CalcWithPotential(ask, pot);
+    }catch(const std::invalid_argument &){ ++thrown; }
+     catch(const std::exception &){ ++wrong_type; }
+
+    std::printf("      E11 thrown = %d  accepted = %d  wrong type = %d\n",
+                thrown, accepted, wrong_type);
+    check(thrown == 2 && wrong_type == 0,
+          "E11a r0 inside the grid throws std::invalid_argument (Calc and CalcWithPotential)");
+    check(accepted == 2,
+          "E11b the boundary and the kCoulomb path are accepted and keep rV = -Z");
+}
+
 // =====================================================================
 int main()
 {
@@ -356,6 +556,8 @@ int main()
     testE7();
     testE8();
     testE9();
+    testE10();
+    testE11();
     std::printf("%s  failures = %d\n", g_fail ? "RESULT FAIL" : "RESULT OK", g_fail);
     return g_fail ? 1 : 0;
 }

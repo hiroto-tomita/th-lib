@@ -1,8 +1,8 @@
-#ifndef TH_RADIAL_ENGINE_H
-#define TH_RADIAL_ENGINE_H
+#ifndef TH_FINAL_STATE_RADIAL_H
+#define TH_FINAL_STATE_RADIAL_H
 
 /*!
- * \file ThRadialEngine.h
+ * \file ThFinalStateRadial.h
  * \brief 光電子放出過程の終状態の動径関数を、3つのグラフ分のデータとして組み立てる。
  *
  * Unit system: ATOMIC UNITS (a.u.)
@@ -92,17 +92,20 @@
  */
 
 #include "ThAtomicPotential.h"
+#include "ThMacro.h"
 #include "ThPhaseShift.h"
 #include "ThXalphaPotential.h"
 #include "th_bessel.h"
 
 #include <cmath>
 #include <complex>
+#include <cstdio>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-namespace ThRadialEngine {
+namespace ThFinalStateRadial {
 
 //! ポテンシャルの作り方。
 enum PotentialForm
@@ -120,6 +123,11 @@ constexpr int         kScfPoints   = 1200;
  * \brief 入力パラメータ。
  *
  * 既定値は Cu、マフィンティン半径2 Bohr、l' = 1、100 eV である。
+ *
+ * r0_bohr には下限がある。ポテンシャルの数表の内端より内側を指定しては
+ * ならない。kXalpha では SCF 格子の内端 kScfRMinBohr (1e-6 Bohr) であり、
+ * kCoulomb では InitCoulomb が r0_bohr 自身から格子を張るので制約にならない。
+ * 検査は CalcWithPotential が行う (Validate は pot を知らない) 。
  */
 struct Params
 {
@@ -185,7 +193,7 @@ struct Result
  */
 inline void Validate(const Params &p)
 {
-    const std::string tag = "ThRadialEngine::Validate: ";
+    const std::string tag = "ThFinalStateRadial::Validate: ";
     if(p.final_state_l < 0)          throw std::invalid_argument(tag + "final_state_l < 0");
     if(!(p.Ek_eV > 0.0L))            throw std::invalid_argument(tag + "Ek_eV <= 0");
     if(!(p.r0_bohr > 0.0L))          throw std::invalid_argument(tag + "r0_bohr <= 0");
@@ -239,7 +247,7 @@ inline void BuildPotential(const Params &p, ThAtomicPotential &out)
     const ThXalphaPotential::ScfResult scf =
         ThXalphaPotential::Solve(x, p.Z, p.alpha);
     if(!scf.converged){
-        throw std::runtime_error("ThRadialEngine::BuildPotential: the Xalpha SCF did not converge");
+        throw std::runtime_error("ThFinalStateRadial::BuildPotential: the Xalpha SCF did not converge");
     }
     out.InitParamsFromGrid(x, scf.V_hartree, std::log(p.a_bohr), p.Z,
                            ThCubicSpline::kNotAKnot);
@@ -254,12 +262,20 @@ inline void BuildPotential(const Params &p, ThAtomicPotential &out)
  * pot のマフィンティン半径 pot.a_bohr_ を使う。p.a_bohr とは独立に決まる量なので、
  * 食い違う場合は送出する。BuildPotential を通せば必ず一致する。
  *
+ * p.r0_bohr が pot の数表の内端を下回る場合も送出する。
+ * ThAtomicPotential::GetPotential_hartree は x < ln r_min で数表の先頭値を返すので、
+ * 送出しないと r < r_min で V が定数へ張り付き、グラフ2 が芯の内側で発散しない
+ * 誤った図になる。例として Cu、kXalpha、r0 = 1e-7 Bohr では内端の rV が
+ * -28.999891 から -2.899989 へ落ちる。位相シフトへの影響は 1e-13 以下であり、
+ * 誤るのは図である。比較は対数座標で数 ulp の余裕を持って行う。理由は本体の
+ * コメントにある。r0 = kScfRMinBohr ちょうどは受理する。
+ *
  * \param p   パラメータ
  * \param pot ポテンシャル。スプラインが構築済みであること
  */
 inline Result CalcWithPotential(const Params &p, const ThAtomicPotential &pot)
 {
-    const std::string tag = "ThRadialEngine::CalcWithPotential: ";
+    const std::string tag = "ThFinalStateRadial::CalcWithPotential: ";
     Validate(p);
     if(!pot.SplineP().IsReady()){
         throw std::invalid_argument(tag + "the potential is not initialized");
@@ -267,11 +283,34 @@ inline Result CalcWithPotential(const Params &p, const ThAtomicPotential &pot)
     if(std::fabs(pot.a_bohr_ - p.a_bohr) > 1.0e-15L * p.a_bohr){
         throw std::invalid_argument(tag + "a_bohr differs between Params and the potential");
     }
+    //  r0 が数表の内端より内側なら送出する。比較は対数座標で行う。r_bohr_[i] は
+    //  exp(ln_r_bohr_[i]) から導かれるので、r で比べると境界で 1 ulp ずれる。
+    //
+    //  対数座標でも境界は全ビット一致しない。BuildPotential の x0 は constexpr の
+    //  kScfRMinBohr から作るためコンパイル時に正しく丸められるのに対し、ここの
+    //  std::log(p.r0_bohr) は実行時の libm を通る。実測で 1 ulp (8.7e-19) ずれる。
+    //  そこで x で数 ulp の余裕を持たせる。物理的に意味のある逸脱は格子の刻み
+    //  (1e-6 から 50 Bohr を 1200 点なら x で 0.0146) の水準であり、r0 を 1 桁
+    //  下げるだけでも ln(10) = 2.30 になる。余裕とは 17 桁離れている。
+    const long double x_r0  = std::log(p.r0_bohr);
+    const long double x_min = pot.ln_r_bohr_.front();
+    const long double x_scale = (std::fabs(x_min) > 1.0L) ? std::fabs(x_min) : 1.0L;
+    const long double x_tol = 8.0L * std::numeric_limits<long double>::epsilon() * x_scale;
+    if(x_r0 < x_min - x_tol){
+        char buf[192];
+        std::snprintf(buf, sizeof(buf),
+                      "r0_bohr = %.6Le is inside the inner end of the potential grid (%.6Le Bohr)",
+                      p.r0_bohr, std::exp(x_min));
+        throw std::invalid_argument(tag + buf);
+    }
 
     const int l  = p.final_state_l;
-    const long double pi = 3.14159265358979323846264338327950288L;
-    //  E = k^2/2 (原子単位) より k = sqrt(2E)。eV から Hartree は kHartreeToEV で割る。
-    const long double k = std::sqrt(2.0L * p.Ek_eV / kHartreeToEV);
+//  [S7a] pi のリテラルを ThMacro.h の TH_PI へ寄せた。値は全ビット一致する。
+// [ORIG]     const long double pi = 3.14159265358979323846264338327950288L;
+    //  E = k^2/2 (原子単位) より k = sqrt(2E)。eV から Hartree は HARTREE_TO_EV で割る。
+    const long double k = std::sqrt(2.0L * p.Ek_eV / HARTREE_TO_EV);
+// [ORIG]     //  E = k^2/2 (原子単位) より k = sqrt(2E)。eV から Hartree は kHartreeToEV で割る。
+// [ORIG]     const long double k = std::sqrt(2.0L * p.Ek_eV / kHartreeToEV);
 
     Result out;
     out.k_bohr_inv = k;
@@ -288,28 +327,46 @@ inline Result CalcWithPotential(const Params &p, const ThAtomicPotential &pot)
     //  gamma = ( l + dL/dx (x_a) / L(x_a) ) / a。ThPhaseShift.h 118行と同じ式である。
     out.gamma = ((long double)l + pf.dL.back() / pf.L.back()) / p.a_bohr;
 
-    const std::size_t ni = pf.size();
-    out.R_inside.r_bohr.resize(ni);  out.R_inside.y.resize(ni);
-    out.u_inside.r_bohr.resize(ni);  out.u_inside.y.resize(ni);
-    for(std::size_t i = 0; i < ni; ++i){
-        const long double x = pf.ln_r[i];
+    //  [S7a] for 文のイタレーションには int を使う (本プロジェクトの規約) 。
+    //  添字を引くところで size_t へ揃え、-Wsign-compare を出さない。
+    //  ThAtomicPotential::InitCoulomb と同じ形である。
+    const int ni = (int)pf.size();
+    out.R_inside.r_bohr.resize((std::size_t)ni);  out.R_inside.y.resize((std::size_t)ni);
+    out.u_inside.r_bohr.resize((std::size_t)ni);  out.u_inside.y.resize((std::size_t)ni);
+    for(int i = 0; i < ni; ++i){
+        const std::size_t s = (std::size_t)i;
+        const long double x = pf.ln_r[s];
+// [ORIG]     const std::size_t ni = pf.size();
+// [ORIG]     out.R_inside.r_bohr.resize(ni);  out.R_inside.y.resize(ni);
+// [ORIG]     out.u_inside.r_bohr.resize(ni);  out.u_inside.y.resize(ni);
+// [ORIG]     for(std::size_t i = 0; i < ni; ++i){
+// [ORIG]         const long double x = pf.ln_r[i];
         const long double r = std::exp(x);
         //  R_l = e^{l x} L、u_l = r R_l。Profile が u を持たないのは、大きい l で
         //  e^{(l+1)x} がアンダーフローするためである (ThPhaseShift.h 217行)。
-        const long double R = std::exp((long double)l * x) * pf.L[i];
-        out.R_inside.r_bohr[i] = r;   out.R_inside.y[i] = R;
-        out.u_inside.r_bohr[i] = r;   out.u_inside.y[i] = r * R;
+        const long double R = std::exp((long double)l * x) * pf.L[s];
+        out.R_inside.r_bohr[s] = r;   out.R_inside.y[s] = R;
+        out.u_inside.r_bohr[s] = r;   out.u_inside.y[s] = r * R;
+// [ORIG]         const long double R = std::exp((long double)l * x) * pf.L[i];
+// [ORIG]         out.R_inside.r_bohr[i] = r;   out.R_inside.y[i] = R;
+// [ORIG]         out.u_inside.r_bohr[i] = r;   out.u_inside.y[i] = r * R;
     }
 
     //  --- 球外。標本点は [a, r_max] に限る。y_l は原点で発散する ---
     const long double cd = std::cos(out.delta_rad);
     const long double sd = std::sin(out.delta_rad);
-    const std::size_t no = (std::size_t)p.n_step_outside + 1;
-    out.R_outside.r_bohr.resize(no);  out.R_outside.y.resize(no);
-    out.u_outside.r_bohr.resize(no);  out.u_outside.y.resize(no);
-    out.asymptotic.r_bohr.resize(no); out.asymptotic.y.resize(no);
+    const int no = p.n_step_outside + 1;
+    out.R_outside.r_bohr.resize((std::size_t)no);  out.R_outside.y.resize((std::size_t)no);
+    out.u_outside.r_bohr.resize((std::size_t)no);  out.u_outside.y.resize((std::size_t)no);
+    out.asymptotic.r_bohr.resize((std::size_t)no); out.asymptotic.y.resize((std::size_t)no);
     std::vector<long double> jb, yb;
-    for(std::size_t i = 0; i < no; ++i){
+    for(int i = 0; i < no; ++i){
+        const std::size_t s = (std::size_t)i;
+// [ORIG]     const std::size_t no = (std::size_t)p.n_step_outside + 1;
+// [ORIG]     out.R_outside.r_bohr.resize(no);  out.R_outside.y.resize(no);
+// [ORIG]     out.u_outside.r_bohr.resize(no);  out.u_outside.y.resize(no);
+// [ORIG]     out.asymptotic.r_bohr.resize(no); out.asymptotic.y.resize(no);
+// [ORIG]     for(std::size_t i = 0; i < no; ++i){
         //  端は乗加算の丸めを避けて a と r_max そのものを置く。
         long double r;
         if(i == 0)            r = p.a_bohr;
@@ -318,10 +375,14 @@ inline Result CalcWithPotential(const Params &p, const ThAtomicPotential &pot)
         ThBessel::sf_sph_bessel(l, k * r, jb);
         ThBessel::sf_sph_neumann(l, k * r, yb);
         const long double R = cd * jb[(std::size_t)l] - sd * yb[(std::size_t)l];
-        out.R_outside.r_bohr[i] = r;  out.R_outside.y[i] = R;
-        out.u_outside.r_bohr[i] = r;  out.u_outside.y[i] = r * R;
-        out.asymptotic.r_bohr[i] = r;
-        out.asymptotic.y[i] = std::sin(k * r - 0.5L * pi * (long double)l + out.delta_rad) / k;
+        out.R_outside.r_bohr[s] = r;  out.R_outside.y[s] = R;
+        out.u_outside.r_bohr[s] = r;  out.u_outside.y[s] = r * R;
+        out.asymptotic.r_bohr[s] = r;
+        out.asymptotic.y[s] = std::sin(k * r - 0.5L * TH_PI * (long double)l + out.delta_rad) / k;
+// [ORIG]         out.R_outside.r_bohr[i] = r;  out.R_outside.y[i] = R;
+// [ORIG]         out.u_outside.r_bohr[i] = r;  out.u_outside.y[i] = r * R;
+// [ORIG]         out.asymptotic.r_bohr[i] = r;
+// [ORIG]         out.asymptotic.y[i] = std::sin(k * r - 0.5L * pi * (long double)l + out.delta_rad) / k;
     }
 
     //  --- 接続。球外を振幅1として球内を合わせる ---
@@ -330,39 +391,66 @@ inline Result CalcWithPotential(const Params &p, const ThAtomicPotential &pot)
         throw std::runtime_error(tag + "the inside solution vanishes at the muffin-tin radius");
     }
     out.scale_inside = out.R_outside.y.front() / R_in_a;
-    for(std::size_t i = 0; i < ni; ++i){
-        out.R_inside.y[i] *= out.scale_inside;
-        out.u_inside.y[i] *= out.scale_inside;
+    for(int i = 0; i < ni; ++i){
+        const std::size_t s = (std::size_t)i;
+        out.R_inside.y[s] *= out.scale_inside;
+        out.u_inside.y[s] *= out.scale_inside;
     }
+// [ORIG]     for(std::size_t i = 0; i < ni; ++i){
+// [ORIG]         out.R_inside.y[i] *= out.scale_inside;
+// [ORIG]         out.u_inside.y[i] *= out.scale_inside;
 
     //  --- グラフ2は V を [r0, r_max] で、グラフ3の wave は球内と球外をつないで返す。
     //      r = a は両者に現れるので、球外側の先頭を落として重複を避ける ---
-    out.V_hartree.r_bohr.reserve(ni + no - 1);
-    out.V_hartree.y.reserve(ni + no - 1);
-    out.wave.r_bohr.reserve(ni + no - 1);
-    out.wave.y.reserve(ni + no - 1);
-    for(std::size_t i = 0; i < ni; ++i){
-        out.V_hartree.r_bohr.push_back(out.R_inside.r_bohr[i]);
-        out.V_hartree.y.push_back(pot.GetPotential_hartree(out.R_inside.r_bohr[i]));
-        out.wave.r_bohr.push_back(out.u_inside.r_bohr[i]);
-        out.wave.y.push_back(out.u_inside.y[i]);
+    out.V_hartree.r_bohr.reserve((std::size_t)(ni + no - 1));
+    out.V_hartree.y.reserve((std::size_t)(ni + no - 1));
+    out.wave.r_bohr.reserve((std::size_t)(ni + no - 1));
+    out.wave.y.reserve((std::size_t)(ni + no - 1));
+    for(int i = 0; i < ni; ++i){
+        const std::size_t s = (std::size_t)i;
+        out.V_hartree.r_bohr.push_back(out.R_inside.r_bohr[s]);
+        out.V_hartree.y.push_back(pot.GetPotential_hartree(out.R_inside.r_bohr[s]));
+        out.wave.r_bohr.push_back(out.u_inside.r_bohr[s]);
+        out.wave.y.push_back(out.u_inside.y[s]);
     }
-    for(std::size_t i = 1; i < no; ++i){
-        out.V_hartree.r_bohr.push_back(out.R_outside.r_bohr[i]);
-        out.V_hartree.y.push_back(pot.GetPotential_hartree(out.R_outside.r_bohr[i]));
-        out.wave.r_bohr.push_back(out.u_outside.r_bohr[i]);
-        out.wave.y.push_back(out.u_outside.y[i]);
+    for(int i = 1; i < no; ++i){
+        const std::size_t s = (std::size_t)i;
+        out.V_hartree.r_bohr.push_back(out.R_outside.r_bohr[s]);
+        out.V_hartree.y.push_back(pot.GetPotential_hartree(out.R_outside.r_bohr[s]));
+        out.wave.r_bohr.push_back(out.u_outside.r_bohr[s]);
+        out.wave.y.push_back(out.u_outside.y[s]);
     }
+// [ORIG]     out.V_hartree.r_bohr.reserve(ni + no - 1);
+// [ORIG]     out.V_hartree.y.reserve(ni + no - 1);
+// [ORIG]     out.wave.r_bohr.reserve(ni + no - 1);
+// [ORIG]     out.wave.y.reserve(ni + no - 1);
+// [ORIG]     for(std::size_t i = 0; i < ni; ++i){
+// [ORIG]         out.V_hartree.r_bohr.push_back(out.R_inside.r_bohr[i]);
+// [ORIG]         out.V_hartree.y.push_back(pot.GetPotential_hartree(out.R_inside.r_bohr[i]));
+// [ORIG]         out.wave.r_bohr.push_back(out.u_inside.r_bohr[i]);
+// [ORIG]         out.wave.y.push_back(out.u_inside.y[i]);
+// [ORIG]     }
+// [ORIG]     for(std::size_t i = 1; i < no; ++i){
+// [ORIG]         out.V_hartree.r_bohr.push_back(out.R_outside.r_bohr[i]);
+// [ORIG]         out.V_hartree.y.push_back(pot.GetPotential_hartree(out.R_outside.r_bohr[i]));
+// [ORIG]         out.wave.r_bohr.push_back(out.u_outside.r_bohr[i]);
+// [ORIG]         out.wave.y.push_back(out.u_outside.y[i]);
 
     //  --- グラフ3。位相シフトが無い場合の波。j_l は原点で正則なので全域で評価できる ---
-    const std::size_t nw = out.wave.size();
+    const int nw = (int)out.wave.size();
     out.free_wave.r_bohr = out.wave.r_bohr;
-    out.free_wave.y.resize(nw);
-    for(std::size_t i = 0; i < nw; ++i){
-        const long double r = out.free_wave.r_bohr[i];
+    out.free_wave.y.resize((std::size_t)nw);
+    for(int i = 0; i < nw; ++i){
+        const std::size_t s = (std::size_t)i;
+        const long double r = out.free_wave.r_bohr[s];
         ThBessel::sf_sph_bessel(l, k * r, jb);
-        out.free_wave.y[i] = r * jb[(std::size_t)l];
+        out.free_wave.y[s] = r * jb[(std::size_t)l];
     }
+// [ORIG]     const std::size_t nw = out.wave.size();
+// [ORIG]     out.free_wave.y.resize(nw);
+// [ORIG]     for(std::size_t i = 0; i < nw; ++i){
+// [ORIG]         const long double r = out.free_wave.r_bohr[i];
+// [ORIG]         out.free_wave.y[i] = r * jb[(std::size_t)l];
     return out;
 }
 
@@ -380,6 +468,6 @@ inline Result Calc(const Params &p)
     return CalcWithPotential(p, pot);
 }
 
-} // namespace ThRadialEngine
+} // namespace ThFinalStateRadial
 
-#endif // TH_RADIAL_ENGINE_H
+#endif // TH_FINAL_STATE_RADIAL_H
