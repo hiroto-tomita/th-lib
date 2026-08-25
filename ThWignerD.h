@@ -19,7 +19,8 @@
  * RotateState: returns n[m'+l] = D^l_{m',m0}(alpha, beta, gamma)  (size 2l+1)
  *              for initial state |l, m0> rotated by Euler angles (alpha, beta, gamma) [rad].
  *
- * Note: For ZYZ Euler angles from degrees, multiply by M_PI/180.0 before calling.
+ * Note: For ZYZ Euler angles from degrees, multiply by cnst::pi/180.0 before calling
+ *       (PhysicalConst.h). M_PI was removed from th_lib in S7c.
  *
  */
 

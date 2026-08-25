@@ -23,9 +23,6 @@
 #include <cmath>
 #include <Eigen/Dense>
 
-#ifndef M_PI
-#  define M_PI 3.14159265358979323846
-#endif
 
 /*!
  * \brief 光の偏光状態を球面テンソル表現で保持するクラス。

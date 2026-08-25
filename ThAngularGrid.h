@@ -17,9 +17,7 @@
 #include <cmath>
 #include <vector>
 
-#ifndef M_PI
-#  define M_PI 3.14159265358979323846
-#endif
+#include "PhysicalConst.h"
 
 class ThAngularGrid
 {
@@ -47,8 +45,8 @@ public:
         std::vector<int> rows, cols;
         for(int ir = 0; ir < nTheta; ir += step)
             for(int ic = 0; ic < nPhi; ic += step){
-                thetas.push_back(M_PI*ir/(nTheta - 1));
-                phis.push_back(2.0*M_PI*ic/nPhi);
+                thetas.push_back(static_cast<double>(cnst::pi)*ir/(nTheta - 1));
+                phis.push_back(2.0*static_cast<double>(cnst::pi)*ic/nPhi);
                 rows.push_back(ir); cols.push_back(ic);
             }
         const Eigen::Index Np = (Eigen::Index)thetas.size();

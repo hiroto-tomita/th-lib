@@ -69,6 +69,7 @@
  * 必要な範囲を取り出すこと。
  */
 
+#include "PhysicalConst.h"
 #include "ThRadialBoundState.h"
 
 #include <algorithm>
@@ -120,7 +121,7 @@ inline long double Exchange_hartree(long double n_bohr3, long double alpha)
         throw std::invalid_argument(tag + "density must be finite and non-negative");
     }
     if(n_bohr3 == 0.0L) return 0.0L;
-    const long double pi = 3.14159265358979323846264338327950288L;
+    const long double pi = cnst::pi;
     return -1.5L * alpha * std::cbrt(3.0L * n_bohr3 / pi);
 }
 
@@ -203,7 +204,7 @@ inline std::vector<long double> Hartree_hartree(
         }
     }
     const long double h  = ln_r_bohr[1] - ln_r_bohr[0];
-    const long double pi = 3.14159265358979323846264338327950288L;
+    const long double pi = cnst::pi;
     const long double fp = 4.0L * pi;
 
     std::vector<long double> a(N), b(N);
@@ -402,7 +403,7 @@ inline ScfResult Solve(const std::vector<long double> &ln_r_bohr,
         throw std::invalid_argument(tag + "the outer end of the grid must be >= 20 Bohr");
     }
 
-    const long double pi = 3.14159265358979323846264338327950288L;
+    const long double pi = cnst::pi;
     const long double h  = ln_r_bohr[1] - ln_r_bohr[0];
 
     ScfResult res;

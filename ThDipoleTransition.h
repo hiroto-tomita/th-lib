@@ -55,9 +55,7 @@
 #include <cstddef>
 #include <cstdlib>
 
-#ifndef M_PI
-#  define M_PI 3.14159265358979323846
-#endif
+#include "PhysicalConst.h"
 
 // 選択則 + 位相因子の適用 + (θ,φ)投影（δ_l の計算は ThPhaseShift へ分離）
 // [ORIG] // 選択則 + (θ,φ)投影（位相シフトは ThElectronScattering へ分離）
@@ -194,11 +192,13 @@ public:
         ThSphericalHarmonics sh;
         for(int ith=0; ith<n_theta; ++ith){
             const long double theta = (n_theta>1)
-                ? (static_cast<long double>(M_PI)*ith/(n_theta-1))
+                ? (cnst::pi*ith/(n_theta-1))
+// [ORIG]                 ? (static_cast<long double>(M_PI)*ith/(n_theta-1))
                 : 0.0L;
             for(int iph=0; iph<n_phi; ++iph){
                 const long double phi =
-                    2.0L * static_cast<long double>(M_PI) * iph / n_phi;
+                    2.0L * cnst::pi * iph / n_phi;
+// [ORIG]                     2.0L * static_cast<long double>(M_PI) * iph / n_phi;
                 const std::complex<long double> psi =
                     sh.GetWaveFunction(final_state, theta, phi);
                 out[static_cast<std::size_t>(ith*n_phi + iph)] =

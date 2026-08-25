@@ -66,12 +66,14 @@
 #include "ThGauntCoeff.h"
 #include "th_spherical_harmonics.h"
 #include "ThCoeffSH.h"
+#include "PhysicalConst.h"
 #include "ThAtomicPotential.h"
 // [S4b 2026-08-10] 位相シフト計算を ThPhaseShift へ移行した。
 // [ORIG] #include "ThElectronScattering.h"
 #include "ThPhaseShift.h"
 
-//  [S7a] M_PI のシムは ThMacro.h へ集めた。ThAtomicPotential.h 経由で届く。
+//  [S7c] M_PI は廃止した。double の式では static_cast<double>(cnst::pi) と書く。
+//  値は従来の M_PI と全ビット一致する (PhysicalConst.h の doc) 。
 // [ORIG] #ifndef M_PI
 // [ORIG] #  define M_PI 3.14159265358979323846
 // [ORIG] #endif
@@ -89,10 +91,8 @@ public:
     using VecR  = Eigen::VectorXd;
     using Mat3R = Eigen::Matrix<double, Eigen::Dynamic, 3>;
 
-    //  [S7a] 値は ThMacro.h の CODATA 2018 から導く。本クラスの演算は double なので
-    //  ここで落とす。名前の頭文字の k を外して大文字のスネークケースへ揃えた。
-    static constexpr double BOHR_PER_ANGSTROM = 1.0 / static_cast<double>(BOHR_TO_ANGST);
-    static constexpr double HARTREE_PER_EV    = 1.0 / static_cast<double>(HARTREE_TO_EV);
+    //  [S7c] 2定数は PhysicalConst.h の cnst::bohr_per_angstrom と
+    //  cnst::hartree_per_ev へ移した。式と型はそのままなので値は全ビット一致する。
 // [ORIG]     static constexpr double kBohrPerAngstrom = 1.0 / 0.529177;
 // [ORIG]     static constexpr double kHartreePerEV    = 1.0 / 27.2114;
 
@@ -289,7 +289,7 @@ public:
         ThAtomicPotential pot;
         pot.InitCoulomb(Z, (long double)aMt_bohr);
         // E = k^2/2 (原子単位) より k = sqrt(2E)
-        const long double k = std::sqrt(2.0L*(long double)(Ek_eV*HARTREE_PER_EV));
+        const long double k = std::sqrt(2.0L*(long double)(Ek_eV*cnst::hartree_per_ev));
 // [ORIG]         const long double k = std::sqrt(2.0L*(long double)(Ek_eV*kHartreePerEV));
         ThPhaseShift ps;
         VecR delta(lmax + 1);
@@ -449,7 +449,7 @@ public:
                     if(g == 0.0) continue;
                     const int ip = ((l - lp + lpp) % 4 + 4) % 4;
                     T_((Eigen::Index)i1*nL_ + i2, lpp*(lpp + 1) + mpp)
-                        = 4.0*M_PI*iPow[ip]*g;
+                        = 4.0*static_cast<double>(cnst::pi)*iPow[ip]*g;
                 }
             }
         }
@@ -473,7 +473,7 @@ public:
     void LogModelSetup() const
     {
         if(!IsLogging()) return;
-        const double Ek = 0.5*k_*k_/HARTREE_PER_EV;
+        const double Ek = 0.5*k_*k_/cnst::hartree_per_ev;
 // [ORIG]         const double Ek = 0.5*k_*k_/kHartreePerEV;
         LogRaw("k = %.4f 1/Bohr (Ek = %.1f eV)、lmax = %d、nL = %d、"
                       "lmax2 = %d、nL2 = %d", k_, Ek, lmax_, nL_, lmax2_, nL2_);
@@ -485,13 +485,13 @@ public:
         int lEff = 0;
         for(int l = 0; l <= lmax_ && l < (int)delta_.size(); ++l){
             const double s2 = std::sin(delta_(l))*std::sin(delta_(l));
-            const double sig = 4.0*M_PI*(2*l + 1)*s2/(k_*k_);
+            const double sig = 4.0*static_cast<double>(cnst::pi)*(2*l + 1)*s2/(k_*k_);
             sigTot += sig;
             if(s2 > 1e-6) lEff = l;
         }
         for(int l = 0; l <= lmax_ && l < (int)delta_.size(); ++l){
             const double s2 = std::sin(delta_(l))*std::sin(delta_(l));
-            const double sig = 4.0*M_PI*(2*l + 1)*s2/(k_*k_);
+            const double sig = 4.0*static_cast<double>(cnst::pi)*(2*l + 1)*s2/(k_*k_);
             LogRaw(
                  "l = %d: delta = %+8.5f rad、|t_l| = %.5f、"
                  "sigma_l = %10.4f Bohr^2 (%5.1f%%)",
@@ -559,7 +559,7 @@ public:
             }
             const MatC Y = YlmTable(lmax_, th, ph);
             MatC c0(nL_, Ns);
-            const double s4pi = std::sqrt(4.0*M_PI);
+            const double s4pi = std::sqrt(4.0*static_cast<double>(cnst::pi));
             for(Eigen::Index n = 0; n < Ns; ++n){
                 const double rn = pts.row(n).norm();
                 const VecC h = SphHankel1(lmax_, k_*rn);
@@ -779,7 +779,7 @@ public:
     }
 
     //! 参照波 (s波エミッタ) の遠方場定数 -i Y_00 = -i / sqrt(4 pi)。
-    static Cplx Phi0() { return Cplx(0.0, -1.0/std::sqrt(4.0*M_PI)); }
+    static Cplx Phi0() { return Cplx(0.0, -1.0/std::sqrt(4.0*static_cast<double>(cnst::pi))); }
 
     /*!
      * \brief 遠方場強度I(khat) = |phi|^2 (占有率1の散乱体)。

@@ -92,7 +92,7 @@
  */
 
 #include "ThAtomicPotential.h"
-#include "ThMacro.h"
+#include "PhysicalConst.h"
 #include "ThPhaseShift.h"
 #include "ThXalphaPotential.h"
 #include "th_bessel.h"
@@ -128,6 +128,12 @@ constexpr int         kScfPoints   = 1200;
  * ならない。kXalpha では SCF 格子の内端 kScfRMinBohr (1e-6 Bohr) であり、
  * kCoulomb では InitCoulomb が r0_bohr 自身から格子を張るので制約にならない。
  * 検査は CalcWithPotential が行う (Validate は pot を知らない) 。
+ *
+ * n_step_inside と n_step_outside は int である。ステップ数が int の表現範囲に
+ * 収まることを前提とする。Validate は下限 (1 以上) しか課さない。上限側では
+ * n_step_outside + 1 と、球内と球外の点数の和が桁あふれしうるが、検査しない。
+ * 下流の ThAtomicPotential::InitCoulomb と ThPhaseShift::ComputePhaseShiftAtL が
+ * どちらも int を取るので、型を広げても実効の上限は変わらない。
  */
 struct Params
 {
@@ -277,7 +283,9 @@ inline Result CalcWithPotential(const Params &p, const ThAtomicPotential &pot)
 {
     const std::string tag = "ThFinalStateRadial::CalcWithPotential: ";
     Validate(p);
-    if(!pot.SplineP().IsReady()){
+    //  [S7c] 数表が空でないことも見る。下の x_min が front() を呼ぶためである。
+    //  ThAtomicPotential::GetPotential_hartree も同じ2条件で守っている。
+    if(!pot.SplineP().IsReady() || pot.ln_r_bohr_.empty()){
         throw std::invalid_argument(tag + "the potential is not initialized");
     }
     if(std::fabs(pot.a_bohr_ - p.a_bohr) > 1.0e-15L * p.a_bohr){
@@ -305,10 +313,10 @@ inline Result CalcWithPotential(const Params &p, const ThAtomicPotential &pot)
     }
 
     const int l  = p.final_state_l;
-//  [S7a] pi のリテラルを ThMacro.h の TH_PI へ寄せた。値は全ビット一致する。
+//  [S7c] pi のリテラルを PhysicalConst.h の cnst::pi へ寄せた。値は全ビット一致する。
 // [ORIG]     const long double pi = 3.14159265358979323846264338327950288L;
-    //  E = k^2/2 (原子単位) より k = sqrt(2E)。eV から Hartree は HARTREE_TO_EV で割る。
-    const long double k = std::sqrt(2.0L * p.Ek_eV / HARTREE_TO_EV);
+    //  E = k^2/2 (原子単位) より k = sqrt(2E)。eV から Hartree は cnst::hartree_to_ev で割る。
+    const long double k = std::sqrt(2.0L * p.Ek_eV / cnst::hartree_to_ev);
 // [ORIG]     //  E = k^2/2 (原子単位) より k = sqrt(2E)。eV から Hartree は kHartreeToEV で割る。
 // [ORIG]     const long double k = std::sqrt(2.0L * p.Ek_eV / kHartreeToEV);
 
@@ -378,7 +386,7 @@ inline Result CalcWithPotential(const Params &p, const ThAtomicPotential &pot)
         out.R_outside.r_bohr[s] = r;  out.R_outside.y[s] = R;
         out.u_outside.r_bohr[s] = r;  out.u_outside.y[s] = r * R;
         out.asymptotic.r_bohr[s] = r;
-        out.asymptotic.y[s] = std::sin(k * r - 0.5L * TH_PI * (long double)l + out.delta_rad) / k;
+        out.asymptotic.y[s] = std::sin(k * r - 0.5L * cnst::pi * (long double)l + out.delta_rad) / k;
 // [ORIG]         out.R_outside.r_bohr[i] = r;  out.R_outside.y[i] = R;
 // [ORIG]         out.u_outside.r_bohr[i] = r;  out.u_outside.y[i] = r * R;
 // [ORIG]         out.asymptotic.r_bohr[i] = r;

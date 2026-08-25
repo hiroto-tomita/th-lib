@@ -1,7 +1,7 @@
 #ifndef TH_BESSEL_H
 #define TH_BESSEL_H
 
-#include "ThMacro.h"
+#include "PhysicalConst.h"
 
 #include <cmath>
 #include <complex>
@@ -543,8 +543,8 @@ private:
     static constexpr long double bessel_series_limit = 15.0L;
     //Bessel: n >= 2 かつ x < 0.1 で昇べき級数を直接評価 (下降漸化式の破綻回避)
     static constexpr long double bessel_small_x_threshold = 0.1L;
-    //Euler-Mascheroni 定数 \gamma_E = -\Gamma'(1)。実体は ThMacro.h にある
-    static constexpr long double euler_mascheroni_cnst = EULER_MASCHERONI;
+    //Euler-Mascheroni 定数 \gamma_E = -\Gamma'(1)。実体は PhysicalConst.h にある
+    static constexpr long double euler_mascheroni_cnst = cnst::euler_mascheroni;
 // [ORIG]     static constexpr long double euler_mascheroni_cnst =
 // [ORIG]         0.5772156649015328606065120900824024310421593359L;
 

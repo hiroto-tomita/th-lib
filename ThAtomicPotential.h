@@ -17,7 +17,7 @@
  * Coulomb potential: V(r) = -Z / r  [Hartree],  r in Bohr
  * Muffin-tin model: V(r) = -Z/r for r <= a_bohr,  V(r) = 0 for r > a_bohr.
  *
- * Conversion constants (ThMacro.h, CODATA 2018):
+ * Conversion constants (PhysicalConst.h, namespace cnst, CODATA 2018):
  *   1 Hartree = 27.211386245988 eV
  *   1 Bohr    = 0.529177210903 Angstrom
  * [ORIG] * Conversion constants (for display):
@@ -79,7 +79,7 @@
  */
 
 #include "ThCubicSpline.h"
-#include "ThMacro.h"
+#include "PhysicalConst.h"
 
 #include <vector>
 #include <cmath>
@@ -87,7 +87,7 @@
 #include <stdexcept>
 #include <string>
 
-//  [S7a] 換算定数は ThMacro.h へ一元化した。HARTREE_TO_EV と BOHR_TO_ANGST を使う。
+//  [S7c] 換算定数は PhysicalConst.h の名前空間 cnst にある。
 //  ThMultipleScattering.h が同じ量を独立に持っており、片方だけ精度を上げると
 //  単位系の混在になるためである。
 // [ORIG] //! 変換定数 (表示用)

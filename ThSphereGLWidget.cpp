@@ -13,9 +13,7 @@
 #include <algorithm>
 #include <vector>
 
-#ifndef M_PI
-#  define M_PI 3.14159265358979323846
-#endif
+#include "PhysicalConst.h"
 
 
 // ============================================================
@@ -329,13 +327,13 @@ void ThSphereGLWidget::buildSphere(const std::vector<float> &data,
 
     for (int ith = 0; ith < nTheta; ++ith)
     {
-        const float theta = static_cast<float>(M_PI) * ith / (nTheta - 1);
+        const float theta = static_cast<float>(cnst::pi) * ith / (nTheta - 1);
         const float st = std::sin(theta);
         const float ct = std::cos(theta);
 
         for (int iph = 0; iph < nPhi; ++iph)
         {
-            const float phi = 2.0f * static_cast<float>(M_PI) * iph / nPhi;
+            const float phi = 2.0f * static_cast<float>(cnst::pi) * iph / nPhi;
             const float cp = std::cos(phi);
             const float sp = std::sin(phi);
 
@@ -485,8 +483,8 @@ void ThSphereGLWidget::buildAxisGeometry()
         }
 
         for (int s = 0; s < N_SEG; ++s) {
-            const float a0 = 2.0f * static_cast<float>(M_PI) * s       / N_SEG;
-            const float a1 = 2.0f * static_cast<float>(M_PI) * (s + 1) / N_SEG;
+            const float a0 = 2.0f * static_cast<float>(cnst::pi) * s       / N_SEG;
+            const float a1 = 2.0f * static_cast<float>(cnst::pi) * (s + 1) / N_SEG;
             const float c0 = std::cos(a0), s0 = std::sin(a0);
             const float c1 = std::cos(a1), s1 = std::sin(a1);
 
@@ -616,8 +614,8 @@ void ThSphereGLWidget::buildPolGeometry(
             const float bcy  = cy + sign * (EVEC_L - CONE_H) * ey;
             const float bcz  = cz + sign * (EVEC_L - CONE_H) * ez;
             for (int s = 0; s < N_SEG; ++s) {
-                const float a0 = 2.0f * static_cast<float>(M_PI) * s       / N_SEG;
-                const float a1 = 2.0f * static_cast<float>(M_PI) * (s + 1) / N_SEG;
+                const float a0 = 2.0f * static_cast<float>(cnst::pi) * s       / N_SEG;
+                const float a1 = 2.0f * static_cast<float>(cnst::pi) * (s + 1) / N_SEG;
                 const float c0 = std::cos(a0), s0 = std::sin(a0);
                 const float c1 = std::cos(a1), s1 = std::sin(a1);
                 const float bx0 = bcx + CONE_R*(c0*eu[0]+s0*ev[0]);

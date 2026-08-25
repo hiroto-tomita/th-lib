@@ -38,6 +38,7 @@
 #include <string>
 #include <vector>
 
+#include "PhysicalConst.h"
 #include "ThMultipleScattering.h"
 #include "ThFista.h"
 #include "ThComputeContext.h"
@@ -126,7 +127,7 @@ public:
         const Eigen::Index Ns = pts.rows();
         const Eigen::Index Np = khat.cols();
         const double scale = Iobs.mean();
-        const double minSep_bohr = prm.minSep_A * ThMultipleScattering::BOHR_PER_ANGSTROM;
+        const double minSep_bohr = prm.minSep_A * cnst::bohr_per_angstrom;
 // [ORIG]         const double minSep_bohr = prm.minSep_A * ThMultipleScattering::kBohrPerAngstrom;
 
         // [M3] ピーク数の安全上限 (事前情報ではない): 格子のbounding boxを
@@ -138,7 +139,7 @@ public:
             const double vBox = (hi(0) - lo(0) + minSep_bohr)
                               * (hi(1) - lo(1) + minSep_bohr)
                               * (hi(2) - lo(2) + minSep_bohr);
-            const double vSep = (4.0/3.0)*M_PI*std::pow(0.5*minSep_bohr, 3);
+            const double vSep = (4.0/3.0)*static_cast<double>(cnst::pi)*std::pow(0.5*minSep_bohr, 3);
             maxPeaks = std::max(1, (int)std::floor(vBox/vSep));
             maxPeaks = std::min<int>(maxPeaks, (int)Ns);
         }

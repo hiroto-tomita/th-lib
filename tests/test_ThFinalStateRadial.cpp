@@ -13,7 +13,7 @@
  *   E8 ポテンシャルの選択が効くこと (診断)
  *   E9 引数検査
  *   E10 新規出力 (exp2i_delta、scale_inside、単位換算) の絶対値を固定する
- *   E11 r0 が数表の内端を下回るときの契約
+ *   E11 r0 が数表の内端を下回るときの契約と、空の数表の拒否
  *
  * 試験関数の選定について。E1 は接続条件そのものを独立に組み直して照合する。
  * 球外解 R = cos(delta) j_l - sin(delta) y_l の対数微分は
@@ -31,7 +31,7 @@
  * のは delta_rad、k_bohr_inv、4本の曲線だけで、exp2i_delta と scale_inside は
  * 1度も読まれていなかった。k についても、E1 から E9 が見ているのは実装と同じ k を
  * 共有した上での整合関係なので、k が一様に誤っていても全項目が通る。実際に
- * kHartreeToEV を 27.2114 から 27.2 へ変える変異 (k に 2.5e-4 の誤り) が18項目を
+ * 換算定数を 27.2114 から 27.2 へ変える変異 (k に 2.5e-4 の誤り) が18項目を
  * 素通りした。E10 は3つとも、実装が使う経路を共有しない参照と突き合わせる。
  *
  * E11 は同じく major-2 を閉じるために加えた。r0_bohr が数表の内端を下回ると
@@ -128,6 +128,8 @@ static void testE1()
     //  変異は旧閾値でも通った) 。k の絶対値は S7a で加えた E10c が押さえる。
     check(worst < 1.0e-16L,
           "E1b the inside log derivative matches the outside solution at r = a");
+// [ORIG]     check(worst < 1.0e-17L,
+// [ORIG]           "E1b the inside log derivative matches the outside solution at r = a");
 }
 
 // =====================================================================
@@ -270,7 +272,7 @@ static void testE5()
     for(std::size_t i = 0; i < r.free_wave.size(); ++i){
         const LD rr = r.free_wave.r_bohr[i];
         if(rr < 100.0L || rr > 200.0L) continue;
-        const LD ref = std::sin(k * rr - 0.5L * TH_PI * (LD)p.final_state_l) / k;
+        const LD ref = std::sin(k * rr - 0.5L * cnst::pi * (LD)p.final_state_l) / k;
         worst_f = std::max(worst_f, std::fabs(r.free_wave.y[i] - ref));
         amp_f   = std::max(amp_f,   std::fabs(r.free_wave.y[i]));
     }
@@ -468,13 +470,13 @@ static void testE10()
     const LD dk    = std::fabs((rk.k_bohr_inv - k100_ref) / k100_ref);
     const LD ratio = rk4.k_bohr_inv / rk.k_bohr_inv;
 
-    std::printf("      E10c HARTREE_TO_EV = %.21Lg  BOHR_TO_ANGST = %.21Lg\n",
-                HARTREE_TO_EV, BOHR_TO_ANGST);
+    std::printf("      E10c hartree_to_ev = %.21Lg  bohr_to_angst = %.21Lg\n",
+                cnst::hartree_to_ev, cnst::bohr_to_angst);
     std::printf("      E10c k(100 eV) = %.21Lg  rel diff from the literal = %.6Le\n",
                 rk.k_bohr_inv, dk);
     std::printf("      E10c k(400)/k(100) = %.21Lg\n", ratio);
-    check(HARTREE_TO_EV == hartree_ref, "E10c1 HARTREE_TO_EV is the CODATA 2018 value");
-    check(BOHR_TO_ANGST == bohr_ref,    "E10c2 BOHR_TO_ANGST is the CODATA 2018 value");
+    check(cnst::hartree_to_ev == hartree_ref, "E10c1 cnst::hartree_to_ev is the CODATA 2018 value");
+    check(cnst::bohr_to_angst == bohr_ref, "E10c2 cnst::bohr_to_angst is the CODATA 2018 value");
     check(dk < 1.0e-18L,                "E10c3 k(100 eV) matches sqrt(2 Ek / Hartree) in absolute value");
     check(std::fabs(ratio - 2.0L) < 1.0e-18L,
           "E10c4 k scales as sqrt(Ek), independent of the conversion constant");
@@ -537,12 +539,30 @@ static void testE11()
     }catch(const std::invalid_argument &){ ++thrown; }
      catch(const std::exception &){ ++wrong_type; }
 
-    std::printf("      E11 thrown = %d  accepted = %d  wrong type = %d\n",
-                thrown, accepted, wrong_type);
+    //  E11e  [S7c] 数表が空のポテンシャルを渡すと送出する。ln_r_bohr_ は public
+    //  なので、スプラインが構築済みのまま数表だけを空にする状態を外から作れる。
+    //  検査が無いと front() が空の vector を引く未定義動作になる。
+    int empty_thrown = 0, empty_wrong = 0;
+    try{
+        RE::Params build;
+        build.Z = 29; build.a_bohr = 2.0L; build.final_state_l = 1;
+        build.form = RE::kCoulomb; build.r0_bohr = 1.0e-4L;
+        ThAtomicPotential pot;
+        RE::BuildPotential(build, pot);
+        pot.ln_r_bohr_.clear();
+        RE::CalcWithPotential(build, pot);
+    }catch(const std::invalid_argument &){ ++empty_thrown; }
+     catch(const std::exception &){ ++empty_wrong; }
+
+    std::printf("      E11 thrown = %d  accepted = %d  wrong type = %d"
+                "  empty thrown = %d  empty wrong = %d\n",
+                thrown, accepted, wrong_type, empty_thrown, empty_wrong);
     check(thrown == 2 && wrong_type == 0,
           "E11a r0 inside the grid throws std::invalid_argument (Calc and CalcWithPotential)");
     check(accepted == 2,
           "E11b the boundary and the kCoulomb path are accepted and keep rV = -Z");
+    check(empty_thrown == 1 && empty_wrong == 0,
+          "E11c an empty potential table throws instead of reading front() of an empty vector");
 }
 
 // =====================================================================
