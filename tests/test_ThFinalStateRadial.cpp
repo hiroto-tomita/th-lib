@@ -14,6 +14,7 @@
  *   E9 引数検査
  *   E10 新規出力 (exp2i_delta、scale_inside、単位換算) の絶対値を固定する
  *   E11 r0 が数表の内端を下回るときの契約と、空の数表の拒否
+ * [ORIG]  *   E11 r0 が数表の内端を下回るときの契約
  *
  * 試験関数の選定について。E1 は接続条件そのものを独立に組み直して照合する。
  * 球外解 R = cos(delta) j_l - sin(delta) y_l の対数微分は
@@ -456,7 +457,7 @@ static void testE10()
     //  --- E10c : 単位換算の絶対値 ---
     //  E1 から E9 は実装と同じ k を共有した上での整合関係しか見ないので、k が一様に
     //  誤っていても通る。ここだけが k の値そのものを外から拘束する。
-    //  参照はこの検査の中に書いた数値リテラルであり、ThMacro.h を引かない。
+    //  参照はこの検査の中に書いた数値リテラルであり、PhysicalConst.h を引かない。
     const LD hartree_ref = 27.211386245988L;    // CODATA 2018
     const LD bohr_ref    = 0.529177210903L;     // CODATA 2018
     const LD k100_ref    = 2.71106334030228773749L;   // sqrt(2 * 100 / 27.211386245988)
@@ -557,6 +558,8 @@ static void testE11()
     std::printf("      E11 thrown = %d  accepted = %d  wrong type = %d"
                 "  empty thrown = %d  empty wrong = %d\n",
                 thrown, accepted, wrong_type, empty_thrown, empty_wrong);
+// [ORIG]     std::printf("      E11 thrown = %d  accepted = %d  wrong type = %d\n",
+// [ORIG]                 thrown, accepted, wrong_type);
     check(thrown == 2 && wrong_type == 0,
           "E11a r0 inside the grid throws std::invalid_argument (Calc and CalcWithPotential)");
     check(accepted == 2,

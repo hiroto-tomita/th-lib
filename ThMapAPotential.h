@@ -163,6 +163,7 @@
 
 #include "TmBarnFile.h"
 
+#include "PhysicalConst.h"
 #include "ThAtomicPotential.h"
 
 #include <cmath>

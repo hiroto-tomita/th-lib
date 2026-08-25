@@ -131,7 +131,9 @@ constexpr int         kScfPoints   = 1200;
  *
  * n_step_inside と n_step_outside は int である。ステップ数が int の表現範囲に
  * 収まることを前提とする。Validate は下限 (1 以上) しか課さない。上限側では
- * n_step_outside + 1 と、球内と球外の点数の和が桁あふれしうるが、検査しない。
+ * n_step_inside + 1 (BuildPotential が InitCoulomb へ渡す) 、n_step_outside + 1、
+ * および球内と球外の点数の和が桁あふれしうるが、検査しない。
+ * [ORIG]  * n_step_outside + 1 と、球内と球外の点数の和が桁あふれしうるが、検査しない。
  * 下流の ThAtomicPotential::InitCoulomb と ThPhaseShift::ComputePhaseShiftAtL が
  * どちらも int を取るので、型を広げても実効の上限は変わらない。
  */
@@ -286,6 +288,7 @@ inline Result CalcWithPotential(const Params &p, const ThAtomicPotential &pot)
     //  [S7c] 数表が空でないことも見る。下の x_min が front() を呼ぶためである。
     //  ThAtomicPotential::GetPotential_hartree も同じ2条件で守っている。
     if(!pot.SplineP().IsReady() || pot.ln_r_bohr_.empty()){
+// [ORIG]     if(!pot.SplineP().IsReady()){
         throw std::invalid_argument(tag + "the potential is not initialized");
     }
     if(std::fabs(pot.a_bohr_ - p.a_bohr) > 1.0e-15L * p.a_bohr){

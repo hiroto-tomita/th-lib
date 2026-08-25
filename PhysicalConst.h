@@ -81,14 +81,29 @@ inline constexpr long double bohr_to_angst = 0.529177210903L;
 //  多重散乱層が使う double の逆数
 // ---------------------------------------------------------------------
 /*
- *  ThMultipleScattering と ThMspeaStage1 は double で計算する。逆数を long double
- *  で取ってから double へ落とすと、double へ落としてから逆数を取る場合と 1 ulp
- *  違う。後者を採り、式と型を上の2定数から独立に固定する。
+ *  ThMultipleScattering と ThMspeaStage1 は double で計算する。
+ *
+ *  式を 1.0 / static_cast<double>(x) の形に固定するのは、S7a 以前に
+ *  ThMultipleScattering が持っていた式と字面が同一だからである。cnst への移設が
+ *  値を保つことが、測定ではなく字面から従う。
+ *
+ *  この2定数については、long double で逆数を取ってから double へ落としても
+ *  結果は変わらない。実測 (コンパイル時の定数畳み込みと volatile 経由の実行時
+ *  評価の双方) で bohr が 3ffe3c5175faa1ce、hartree が 3fa2d0cea1ca09c4 と
+ *  全ビット一致する。ただしこれはこの2つの値の性質であって一般則ではない。
+ *  x = 1 + i * 1e-7 を走査すると A != B になる x はすぐ見つかる。式を変える
+ *  場合は測り直すこと。
+ *
+ * [ORIG] *  ThMultipleScattering と ThMspeaStage1 は double で計算する。逆数を long double
+ * [ORIG] *  で取ってから double へ落とすと、double へ落としてから逆数を取る場合と 1 ulp
+ * [ORIG] *  違う。後者を採り、式と型を上の2定数から独立に固定する。
  */
-//! 1 Bohr あたりの Angstrom の逆数。r_bohr = r_angst * bohr_per_angstrom
+//! 1 Angstrom あたりの Bohr の個数。r_bohr = r_angst * bohr_per_angstrom
+// [ORIG] //! 1 Bohr あたりの Angstrom の逆数。r_bohr = r_angst * bohr_per_angstrom
 inline constexpr double bohr_per_angstrom = 1.0 / static_cast<double>(bohr_to_angst);
 
-//! 1 Hartree あたりの eV の逆数。E_hartree = E_eV * hartree_per_ev
+//! 1 eV あたりの Hartree の個数。E_hartree = E_eV * hartree_per_ev
+// [ORIG] //! 1 Hartree あたりの eV の逆数。E_hartree = E_eV * hartree_per_ev
 inline constexpr double hartree_per_ev = 1.0 / static_cast<double>(hartree_to_ev);
 
 } // namespace cnst

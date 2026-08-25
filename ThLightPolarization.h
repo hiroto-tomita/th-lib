@@ -23,7 +23,6 @@
 #include <cmath>
 #include <Eigen/Dense>
 
-
 /*!
  * \brief 光の偏光状態を球面テンソル表現で保持するクラス。
  *
