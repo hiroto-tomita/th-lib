@@ -21,8 +21,14 @@
  *   - Griffiths, "Introduction to Quantum Mechanics", Appendix B
  *   - S.M. Goldberg et al., J. Electron Spectrosc. 21, 285 (1981)
  *
- * 注意: ThRadialWaveFunction.h (53行目のセミコロン欠落によりビルド不可) の
- *       代替として作成。ThRadialWaveFunction.h の内容は変更しない。
+ * 注意: 本ファイルは、git 導入前に存在した ThRadialWaveFunction.h
+ *       (53行目のセミコロン欠落によりビルド不可) の代替として作成された。
+ *       その壊れたファイルは現存せず、th_lib の git 履歴にも一度も現れない。
+ *       [S7i] 同じ名前のヘッダを新規に作成した。中身は無関係で、球対称
+ *       ポテンシャル中の束縛状態と連続状態の動径関数を導く層である。
+ *       本ファイル (水素様の解析解と双極子行列要素) とは別物である。
+ * [ORIG]  * 注意: ThRadialWaveFunction.h (53行目のセミコロン欠落によりビルド不可) の
+ * [ORIG]  *       代替として作成。ThRadialWaveFunction.h の内容は変更しない。
  */
 
 class ThRadialWaveFunc

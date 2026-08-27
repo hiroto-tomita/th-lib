@@ -88,11 +88,22 @@ endif()
 
 add_test(NAME ThXalphaPotential COMMAND test_ThXalphaPotential)
 
-add_executable(test_ThFinalStateRadial test_ThFinalStateRadial.cpp)
-target_include_directories(test_ThFinalStateRadial PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_include_directories(test_ThFinalStateRadial SYSTEM PRIVATE ${EIGEN_DIR})
+# [S7i] ThFinalStateRadial を廃止し ThRadialWaveFunction へ移した。共通部と
+# 束縛・連続の双方の解法を持つ。終状態と始状態の取りまとめは
+# RadialWaveFunction プロジェクトの FinalState.h と InitialState.h にある。
+add_executable(test_ThRadialWaveFunction test_ThRadialWaveFunction.cpp)
+target_include_directories(test_ThRadialWaveFunction PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_include_directories(test_ThRadialWaveFunction SYSTEM PRIVATE ${EIGEN_DIR})
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(test_ThFinalStateRadial PRIVATE -Wall -Wextra)
+    target_compile_options(test_ThRadialWaveFunction PRIVATE -Wall -Wextra)
 endif()
 
-add_test(NAME ThFinalStateRadial COMMAND test_ThFinalStateRadial)
+add_test(NAME ThRadialWaveFunction COMMAND test_ThRadialWaveFunction)
+# [ORIG] add_executable(test_ThFinalStateRadial test_ThFinalStateRadial.cpp)
+# [ORIG] target_include_directories(test_ThFinalStateRadial PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+# [ORIG] target_include_directories(test_ThFinalStateRadial SYSTEM PRIVATE ${EIGEN_DIR})
+# [ORIG] if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+# [ORIG]     target_compile_options(test_ThFinalStateRadial PRIVATE -Wall -Wextra)
+# [ORIG] endif()
+# [ORIG]
+# [ORIG] add_test(NAME ThFinalStateRadial COMMAND test_ThFinalStateRadial)

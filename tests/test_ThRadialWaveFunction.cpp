@@ -1,6 +1,6 @@
 /*!
- * \file test_ThFinalStateRadial.cpp
- * \brief ThFinalStateRadial の受け入れ検査。ctest から実行する。
+ * \file test_ThRadialWaveFunction.cpp
+ * \brief ThRadialWaveFunction の受け入れ検査。ctest から実行する。
  *
  * 検査関数は10本である。check() の呼び出しはこれより多い。
  *
@@ -14,6 +14,8 @@
  *   E9 引数検査
  *   E10 新規出力 (exp2i_delta、scale_inside、単位換算) の絶対値を固定する
  *   E11 r0 が数表の内端を下回るときの契約と、空の数表の拒否
+ *   B   始状態 (束縛状態) 。SolveBound の詰め直しと格子の一致 (S7i)
+ *   C   双極子選択則 |l' - l| = 1 と 0 <= l < n (S7i)
  * [ORIG]  *   E11 r0 が数表の内端を下回るときの契約
  *
  * 試験関数の選定について。E1 は接続条件そのものを独立に組み直して照合する。
@@ -43,7 +45,7 @@
  * 終了コードは失敗0で0、それ以外で1である。
  */
 
-#include "ThFinalStateRadial.h"
+#include "ThRadialWaveFunction.h"
 
 #include <algorithm>
 #include <cmath>
@@ -55,14 +57,54 @@
 #include <vector>
 
 typedef long double LD;
-//  RE は ThFinalStateRadial の別名である。識別子は S7a の改名でも据え置いた。
-namespace RE = ThFinalStateRadial;
+//  RW は ThRadialWaveFunction の別名である。
+namespace RW = ThRadialWaveFunction;
 
 static int g_fail = 0;
 static void check(bool ok, const char *tag)
 {
     std::printf("%s %s\n", ok ? "[ OK ]" : "[FAIL]", tag);
     if(!ok) ++g_fail;
+}
+
+// =====================================================================
+//  S7i で入った2つの変更への対応
+// =====================================================================
+//  [S7i] ThFinalStateRadial::Calc は廃止された。BuildPotential と SolveContinuum
+//  を続けて呼ぶだけの入口なので、検査側に同じものを置く。
+static RW::ContinuumResult LocalCalc(const RW::Params &p)
+{
+    ThAtomicPotential pot;
+    RW::BuildPotential(p, pot);
+    return RW::SolveContinuum(p, pot);
+}
+
+//  [S7i] ContinuumResult は球内と球外を繋いだ u (旧 wave) を返さなくなった。
+//  検査側で作る。r = a は両者に現れるので球外側の先頭を落とす。旧実装の
+//  連結の規則と同じである。
+static RW::Curve ConcatU(const RW::ContinuumResult &r)
+{
+    RW::Curve c;
+    c.r_bohr = r.u_inside.r_bohr;
+    c.y      = r.u_inside.y;
+    const int no = (int)r.u_outside.size();
+    for(int i = 1; i < no; ++i){
+        const std::size_t s = (std::size_t)i;
+        c.r_bohr.push_back(r.u_outside.r_bohr[s]);
+        c.y.push_back(r.u_outside.y[s]);
+    }
+    return c;
+}
+
+//  [S7i] 双極子選択則 |l' - l| = 1 が Validate に入った。l' を動かすたびに始状態の
+//  l を合わせる。l' - 1 を基本とし、l' = 0 のときだけ l = 1 を採る。
+//  n は l < n を満たす最小値とする。束縛するかどうかは連続状態の検査に無関係で、
+//  Validate が見るのは 0 <= l < n だけである。
+static void SetChannel(RW::Params &p, int lp)
+{
+    p.final_state_l = lp;
+    p.initial_l     = (lp > 0) ? (lp - 1) : 1;
+    p.initial_n     = p.initial_l + 1;
 }
 
 
@@ -96,16 +138,16 @@ static void testE1()
         for(int ai = 0; ai < 2; ++ai){
             //  ポテンシャルは (Z, a) ごとに1回だけ作る。BuildPotential を分けて
             //  ある理由がこれで、l と Ek を振るたびに SCF を解き直さない。
-            RE::Params base;
-            base.Z = Zs[zi]; base.a_bohr = as[ai]; base.form = RE::kXalpha;
+            RW::Params base;
+            base.Z = Zs[zi]; base.a_bohr = as[ai]; base.form = RW::xalpha;
             ThAtomicPotential pot;
-            RE::BuildPotential(base, pot);
+            RW::BuildPotential(base, pot);
             for(int li = 0; li < 4; ++li){
                 for(int ei = 0; ei < 2; ++ei){
-                    RE::Params p = base;
-                    p.final_state_l = ls[li];
+                    RW::Params p = base;
+                    SetChannel(p, ls[li]);
                     p.Ek_eV = Es[ei];
-                    const RE::Result r = RE::CalcWithPotential(p, pot);
+                    const RW::ContinuumResult r = RW::SolveContinuum(p, pot);
                     const LD go = GammaOutside(p.final_state_l, r.k_bohr_inv, p.a_bohr, r.delta_rad);
                     worst = std::max(worst, std::fabs((r.gamma - go) / go));
                     ++cases;
@@ -140,13 +182,13 @@ static void testE2()
 {
     LD worst = 0.0L;
     int bitwise = 0, total = 0, shape_bad = 0, domain_bad = 0;
-    RE::Params base; base.Z = 29; base.a_bohr = 2.0L; base.form = RE::kXalpha;
+    RW::Params base; base.Z = 29; base.a_bohr = 2.0L; base.form = RW::xalpha;
     ThAtomicPotential pot;
-    RE::BuildPotential(base, pot);
+    RW::BuildPotential(base, pot);
 
     for(int l = 0; l <= 4; ++l){
-        RE::Params p = base; p.final_state_l = l;
-        const RE::Result r = RE::CalcWithPotential(p, pot);
+        RW::Params p = base; SetChannel(p, l);
+        const RW::ContinuumResult r = RW::SolveContinuum(p, pot);
 
         const LD lhs = r.R_inside.y.back(), rhs = r.R_outside.y.front();
         ++total;
@@ -154,13 +196,15 @@ static void testE2()
         worst = std::max(worst, std::fabs((lhs - rhs) / rhs));
 
         //  すべての曲線で横軸と縦軸の長さが揃っていること
-        const RE::Curve *cs[8] = { &r.R_inside, &r.u_inside, &r.R_outside, &r.u_outside,
-                                   &r.V_hartree, &r.wave, &r.free_wave, &r.asymptotic };
-        for(int c = 0; c < 8; ++c){
+        //  [S7i] wave が ContinuumResult から外れたので7本になった。
+        const RW::Curve *cs[7] = { &r.R_inside, &r.u_inside, &r.R_outside, &r.u_outside,
+                                   &r.V_hartree, &r.free_wave, &r.asymptotic };
+        for(int c = 0; c < 7; ++c){
             if(cs[c]->r_bohr.size() != cs[c]->y.size() || cs[c]->size() == 0) ++shape_bad;
         }
-        //  wave と free_wave は同じ格子であること
-        if(r.wave.r_bohr != r.free_wave.r_bohr) ++shape_bad;
+        //  [S7i] 球内と球外を繋いだ u と free_wave は同じ格子であること。
+        //  旧実装が wave として返していた格子を検査側で組み直して照合する。
+        if(ConcatU(r).r_bohr != r.free_wave.r_bohr) ++shape_bad;
         //  E6 球外の標本点はすべて r >= a であること
         for(std::size_t i = 0; i < r.R_outside.size(); ++i){
             if(r.R_outside.r_bohr[i] < p.a_bohr) ++domain_bad;
@@ -184,17 +228,18 @@ static void testE3()
 {
     LD worst_d = 0.0L, worst_u = 0.0L;
     for(int l = 0; l <= 4; ++l){
-        RE::Params p;
-        p.Z = 0; p.form = RE::kCoulomb; p.final_state_l = l;
+        RW::Params p;
+        p.Z = 0; p.form = RW::coulomb; SetChannel(p, l);
         p.a_bohr = 2.0L; p.Ek_eV = 100.0L; p.r_max_bohr = 10.0L;
-        const RE::Result r = RE::Calc(p);
+        const RW::ContinuumResult r = LocalCalc(p);
 
         LD scale = 0.0L;
         for(std::size_t i = 0; i < r.free_wave.size(); ++i)
             scale = std::max(scale, std::fabs(r.free_wave.y[i]));
+        const RW::Curve wv = ConcatU(r);
         LD wu = 0.0L;
-        for(std::size_t i = 0; i < r.wave.size(); ++i)
-            wu = std::max(wu, std::fabs(r.wave.y[i] - r.free_wave.y[i]) / scale);
+        for(std::size_t i = 0; i < wv.size(); ++i)
+            wu = std::max(wu, std::fabs(wv.y[i] - r.free_wave.y[i]) / scale);
 
         std::printf("      E3 l=%d  delta = %+.4Le  max |u - r j_l| / max|r j_l| = %.4Le\n",
                     l, r.delta_rad, wu);
@@ -210,9 +255,9 @@ static void testE3()
 // =====================================================================
 static void testE4()
 {
-    RE::Params p; p.Z = 29; p.final_state_l = 1; p.Ek_eV = 100.0L;
+    RW::Params p; p.Z = 29; SetChannel(p, 1); p.Ek_eV = 100.0L;
     p.a_bohr = 2.0L; p.r_max_bohr = 400.0L; p.n_step_outside = 20000;
-    const RE::Result r = RE::Calc(p);
+    const RW::ContinuumResult r = LocalCalc(p);
 
     //  帯を倍にしながら |u - asymptotic| の最大を測る。O(1/r) なら比は2に近づく。
     const LD hi[4] = { 50.0L, 100.0L, 200.0L, 400.0L };
@@ -240,17 +285,18 @@ static void testE4()
 // =====================================================================
 static void testE5()
 {
-    RE::Params p; p.Z = 29; p.final_state_l = 1; p.Ek_eV = 100.0L;
+    RW::Params p; p.Z = 29; SetChannel(p, 1); p.Ek_eV = 100.0L;
     p.a_bohr = 2.0L; p.r_max_bohr = 200.0L; p.n_step_outside = 40000;
-    const RE::Result r = RE::Calc(p);
+    const RW::ContinuumResult r = LocalCalc(p);
 
     //  遠方の帯で u と free_wave の節を線形内挿で拾う。
+    const RW::Curve wv = ConcatU(r);
     std::vector<LD> nu, nf;
-    for(std::size_t i = 1; i < r.wave.size(); ++i){
-        const LD ra = r.wave.r_bohr[i-1], rb = r.wave.r_bohr[i];
+    for(std::size_t i = 1; i < wv.size(); ++i){
+        const LD ra = wv.r_bohr[i-1], rb = wv.r_bohr[i];
         if(ra < 100.0L) continue;
-        if(r.wave.y[i-1] * r.wave.y[i] < 0.0L)
-            nu.push_back(ra - r.wave.y[i-1] * (rb - ra) / (r.wave.y[i] - r.wave.y[i-1]));
+        if(wv.y[i-1] * wv.y[i] < 0.0L)
+            nu.push_back(ra - wv.y[i-1] * (rb - ra) / (wv.y[i] - wv.y[i-1]));
         if(r.free_wave.y[i-1] * r.free_wave.y[i] < 0.0L)
             nf.push_back(ra - r.free_wave.y[i-1] * (rb - ra) / (r.free_wave.y[i] - r.free_wave.y[i-1]));
     }
@@ -290,8 +336,8 @@ static void testE5()
 // =====================================================================
 static void testE7()
 {
-    RE::Params p; p.Z = 29; p.a_bohr = 2.0L; p.final_state_l = 1; p.form = RE::kXalpha;
-    const RE::Result r = RE::Calc(p);
+    RW::Params p; p.Z = 29; p.a_bohr = 2.0L; SetChannel(p, 1); p.form = RW::xalpha;
+    const RW::ContinuumResult r = LocalCalc(p);
 
     int outside_nonzero = 0, inside_zero = 0;
     LD rv_inner = 0.0L;
@@ -318,10 +364,10 @@ static void testE8()
     LD worst_same = 1.0e30L;
     std::printf("      E8 Cu, a = 2 Bohr, Ek = 100 eV\n");
     for(int l = 0; l <= 3; ++l){
-        RE::Params px; px.Z = 29; px.final_state_l = l; px.form = RE::kXalpha;
-        RE::Params pc = px; pc.form = RE::kCoulomb;
-        const RE::Result rx = RE::Calc(px);
-        const RE::Result rc = RE::Calc(pc);
+        RW::Params px; px.Z = 29; SetChannel(px, l); px.form = RW::xalpha;
+        RW::Params pc = px; pc.form = RW::coulomb;
+        const RW::ContinuumResult rx = LocalCalc(px);
+        const RW::ContinuumResult rc = LocalCalc(pc);
         const LD d = std::fabs(rx.delta_rad - rc.delta_rad);
         std::printf("      E8 l=%d  Xalpha %+.9Lf  Coulomb %+.9Lf  diff %.4Le\n",
                     l, rx.delta_rad, rc.delta_rad, d);
@@ -340,38 +386,38 @@ static void testE9()
     #define EXPECT_THROW(stmt) do{ ++expected; \
         try{ stmt; }catch(const std::invalid_argument &){ ++thrown; }catch(...){} }while(0)
 
-    { RE::Params p; p.final_state_l = -1;      EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.Ek_eV = 0.0L;            EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.Ek_eV = -1.0L;           EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.r0_bohr = 0.0L;          EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.a_bohr = p.r0_bohr;      EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.r_max_bohr = p.a_bohr;   EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.n_step_inside = 0;       EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.n_step_outside = 0;      EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.alpha = -0.1L;           EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.alpha = 1.1L;            EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.Z = 0;                   EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.Z = 93;                  EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.form = RE::kCoulomb; p.Z = -1; EXPECT_THROW(RE::Validate(p)); }
-    { RE::Params p; p.a_bohr = std::numeric_limits<LD>::quiet_NaN();
-      EXPECT_THROW(RE::Validate(p)); }
+    { RW::Params p; p.final_state_l = -1;      EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.Ek_eV = 0.0L;            EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.Ek_eV = -1.0L;           EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.r0_bohr = 0.0L;          EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.a_bohr = p.r0_bohr;      EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.r_max_bohr = p.a_bohr;   EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.n_step_inside = 0;       EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.n_step_outside = 0;      EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.alpha = -0.1L;           EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.alpha = 1.1L;            EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.Z = 0;                   EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.Z = 93;                  EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.form = RW::coulomb; p.Z = -1; EXPECT_THROW(RW::Validate(p)); }
+    { RW::Params p; p.a_bohr = std::numeric_limits<LD>::quiet_NaN();
+      EXPECT_THROW(RW::Validate(p)); }
     //  初期化していないポテンシャルを渡す
-    { RE::Params p; ThAtomicPotential pot;     EXPECT_THROW(RE::CalcWithPotential(p, pot)); }
+    { RW::Params p; ThAtomicPotential pot;     EXPECT_THROW(RW::SolveContinuum(p, pot)); }
     //  Params と食い違うマフィンティン半径のポテンシャルを渡す
-    { RE::Params p; p.form = RE::kCoulomb; p.Z = 1;
+    { RW::Params p; p.form = RW::coulomb; p.Z = 1;
       ThAtomicPotential pot; pot.InitCoulomb(1, p.a_bohr * 1.5L, p.r0_bohr, 400);
-      EXPECT_THROW(RE::CalcWithPotential(p, pot)); }
+      EXPECT_THROW(RW::SolveContinuum(p, pot)); }
     #undef EXPECT_THROW
 
-    //  kCoulomb では alpha を検査しない。Z = 0 も受理する。
+    //  coulomb では alpha を検査しない。Z = 0 も受理する。
     int accepted = 0;
-    { RE::Params p; p.form = RE::kCoulomb; p.Z = 0; p.alpha = 5.0L;
-      try{ RE::Validate(p); ++accepted; }catch(...){} }
+    { RW::Params p; p.form = RW::coulomb; p.Z = 0; p.alpha = 5.0L;
+      try{ RW::Validate(p); ++accepted; }catch(...){} }
 
     std::printf("      E9 expected = %d  thrown = %d  coulomb-accepted = %d\n",
                 expected, thrown, accepted);
     check(thrown == expected, "E9a every invalid argument throws std::invalid_argument");
-    check(accepted == 1,      "E9b kCoulomb ignores alpha and accepts Z = 0");
+    check(accepted == 1,      "E9b coulomb ignores alpha and accepts Z = 0");
 }
 
 
@@ -397,17 +443,17 @@ static void testE10()
 
     for(int zi = 0; zi < 3; ++zi)
     for(int ai = 0; ai < 2; ++ai){
-        RE::Params base;
-        base.Z = Zs[zi]; base.a_bohr = as[ai]; base.form = RE::kXalpha;
+        RW::Params base;
+        base.Z = Zs[zi]; base.a_bohr = as[ai]; base.form = RW::xalpha;
         ThAtomicPotential pot;
-        RE::BuildPotential(base, pot);
+        RW::BuildPotential(base, pot);
 
         for(int li = 0; li < 4; ++li){
             for(int ei = 0; ei < 2; ++ei){
-                RE::Params p = base;
-                p.final_state_l = ls[li];
+                RW::Params p = base;
+                SetChannel(p, ls[li]);
                 p.Ek_eV         = Es[ei];
-                const RE::Result r = RE::CalcWithPotential(p, pot);
+                const RW::ContinuumResult r = RW::SolveContinuum(p, pot);
 
                 ThPhaseShift ps;
                 const std::complex<LD> ref =
@@ -419,9 +465,9 @@ static void testE10()
 
             //  値の照合。R_out(a) を delta と k から閉形式で組み、球内の生の解で割る。
             //  Result::R_outside を経由しないので、報告値だけを変える変異を捕まえる。
-            RE::Params p = base;
-            p.final_state_l = ls[li];
-            const RE::Result r = RE::CalcWithPotential(p, pot);
+            RW::Params p = base;
+            SetChannel(p, ls[li]);
+            const RW::ContinuumResult r = RW::SolveContinuum(p, pot);
 
             ThPhaseShift ps2;
             ps2.ComputePhaseShiftAtL(pot, p.final_state_l, r.k_bohr_inv,
@@ -462,11 +508,11 @@ static void testE10()
     const LD bohr_ref    = 0.529177210903L;     // CODATA 2018
     const LD k100_ref    = 2.71106334030228773749L;   // sqrt(2 * 100 / 27.211386245988)
 
-    RE::Params pk;
-    pk.Z = 29; pk.a_bohr = 2.0L; pk.final_state_l = 1; pk.Ek_eV = 100.0L;
-    const RE::Result rk = RE::Calc(pk);
-    RE::Params pk4 = pk; pk4.Ek_eV = 400.0L;
-    const RE::Result rk4 = RE::Calc(pk4);
+    RW::Params pk;
+    pk.Z = 29; pk.a_bohr = 2.0L; SetChannel(pk, 1); pk.Ek_eV = 100.0L;
+    const RW::ContinuumResult rk = LocalCalc(pk);
+    RW::Params pk4 = pk; pk4.Ek_eV = 400.0L;
+    const RW::ContinuumResult rk4 = LocalCalc(pk4);
 
     const LD dk    = std::fabs((rk.k_bohr_inv - k100_ref) / k100_ref);
     const LD ratio = rk4.k_bohr_inv / rk.k_bohr_inv;
@@ -490,53 +536,53 @@ static void testE11()
 {
     int thrown = 0, accepted = 0, wrong_type = 0;
 
-    //  E11a  kXalpha で内端 (kScfRMinBohr = 1e-6 Bohr) を下回ると送出する
+    //  E11a  xalpha で内端 (scf_r_min_bohr = 1e-6 Bohr) を下回ると送出する
     try{
-        RE::Params p;
-        p.Z = 29; p.a_bohr = 2.0L; p.final_state_l = 1; p.form = RE::kXalpha;
+        RW::Params p;
+        p.Z = 29; p.a_bohr = 2.0L; SetChannel(p, 1); p.form = RW::xalpha;
         p.r0_bohr = 1.0e-7L;
-        RE::Calc(p);
+        LocalCalc(p);
     }catch(const std::invalid_argument &){ ++thrown; }
      catch(const std::exception &){ ++wrong_type; }
 
     //  E11b  境界ちょうどは受理する。ln の丸めが経路によって 1 ulp ずれるので、
     //  余裕を持たない比較では誤発火する。
     try{
-        RE::Params p;
-        p.Z = 29; p.a_bohr = 2.0L; p.final_state_l = 1; p.form = RE::kXalpha;
-        p.r0_bohr = RE::kScfRMinBohr;
-        const RE::Result r = RE::Calc(p);
+        RW::Params p;
+        p.Z = 29; p.a_bohr = 2.0L; SetChannel(p, 1); p.form = RW::xalpha;
+        p.r0_bohr = RW::scf_r_min_bohr;
+        const RW::ContinuumResult r = LocalCalc(p);
         const LD rV = r.V_hartree.r_bohr.front() * r.V_hartree.y.front();
-        std::printf("      E11b r0 = kScfRMinBohr accepted, rV(r0) = %.6Lf\n", rV);
+        std::printf("      E11b r0 = scf_r_min_bohr accepted, rV(r0) = %.6Lf\n", rV);
         //  内端で rV が -Z に近いこと。定数へ張り付いていれば大きく外れる。
         if(std::fabs(rV + 29.0L) < 1.0e-2L) ++accepted;
     }catch(const std::exception &e){
         std::printf("      E11b unexpected throw: %s\n", e.what());
     }
 
-    //  E11c  kCoulomb は InitCoulomb が r0 から格子を張るので制約にならない
+    //  E11c  coulomb は InitCoulomb が r0 から格子を張るので制約にならない
     try{
-        RE::Params p;
-        p.Z = 29; p.a_bohr = 2.0L; p.final_state_l = 1; p.form = RE::kCoulomb;
+        RW::Params p;
+        p.Z = 29; p.a_bohr = 2.0L; SetChannel(p, 1); p.form = RW::coulomb;
         p.r0_bohr = 1.0e-9L;
-        const RE::Result r = RE::Calc(p);
+        const RW::ContinuumResult r = LocalCalc(p);
         const LD rV = r.V_hartree.r_bohr.front() * r.V_hartree.y.front();
-        std::printf("      E11c kCoulomb r0 = 1e-9 accepted, rV(r0) = %.6Lf\n", rV);
+        std::printf("      E11c coulomb r0 = 1e-9 accepted, rV(r0) = %.6Lf\n", rV);
         if(std::fabs(rV + 29.0L) < 1.0e-6L) ++accepted;
     }catch(const std::exception &e){
         std::printf("      E11c unexpected throw: %s\n", e.what());
     }
 
     //  E11d  外部が用意した pot と食い違う r0 を CalcWithPotential へ渡すと送出する。
-    //  kCoulomb の格子を r0 = 1e-4 で張り、より内側の 1e-6 を要求する。
+    //  coulomb の格子を r0 = 1e-4 で張り、より内側の 1e-6 を要求する。
     try{
-        RE::Params build;
-        build.Z = 29; build.a_bohr = 2.0L; build.final_state_l = 1;
-        build.form = RE::kCoulomb; build.r0_bohr = 1.0e-4L;
+        RW::Params build;
+        build.Z = 29; build.a_bohr = 2.0L; SetChannel(build, 1);
+        build.form = RW::coulomb; build.r0_bohr = 1.0e-4L;
         ThAtomicPotential pot;
-        RE::BuildPotential(build, pot);
-        RE::Params ask = build; ask.r0_bohr = 1.0e-6L;
-        RE::CalcWithPotential(ask, pot);
+        RW::BuildPotential(build, pot);
+        RW::Params ask = build; ask.r0_bohr = 1.0e-6L;
+        RW::SolveContinuum(ask, pot);
     }catch(const std::invalid_argument &){ ++thrown; }
      catch(const std::exception &){ ++wrong_type; }
 
@@ -545,13 +591,13 @@ static void testE11()
     //  検査が無いと front() が空の vector を引く未定義動作になる。
     int empty_thrown = 0, empty_wrong = 0;
     try{
-        RE::Params build;
-        build.Z = 29; build.a_bohr = 2.0L; build.final_state_l = 1;
-        build.form = RE::kCoulomb; build.r0_bohr = 1.0e-4L;
+        RW::Params build;
+        build.Z = 29; build.a_bohr = 2.0L; SetChannel(build, 1);
+        build.form = RW::coulomb; build.r0_bohr = 1.0e-4L;
         ThAtomicPotential pot;
-        RE::BuildPotential(build, pot);
+        RW::BuildPotential(build, pot);
         pot.ln_r_bohr_.clear();
-        RE::CalcWithPotential(build, pot);
+        RW::SolveContinuum(build, pot);
     }catch(const std::invalid_argument &){ ++empty_thrown; }
      catch(const std::exception &){ ++empty_wrong; }
 
@@ -563,9 +609,152 @@ static void testE11()
     check(thrown == 2 && wrong_type == 0,
           "E11a r0 inside the grid throws std::invalid_argument (Calc and CalcWithPotential)");
     check(accepted == 2,
-          "E11b the boundary and the kCoulomb path are accepted and keep rV = -Z");
+          "E11b the boundary and the coulomb path are accepted and keep rV = -Z");
     check(empty_thrown == 1 && empty_wrong == 0,
           "E11c an empty potential table throws instead of reading front() of an empty vector");
+}
+
+
+// =====================================================================
+//  B 始状態 (束縛状態) と遷移チャネル。S7i で追加した
+// =====================================================================
+//  SolveBound は ThRadialBoundState::Solve へ委譲するだけなので、固有値の絶対精度は
+//  同ソルバの検査 (test_ThRadialBoundState、9項目) が受け持つ。ここで見るのは
+//  委譲の結果を BoundResult へ正しく詰め直しているかと、終状態と同じ場を見て
+//  いるかである。
+static void testB()
+{
+    RW::Params p;                       //  Cu、xalpha、n = 3、l = 2、l' = 1
+    ThAtomicPotential pot;
+    RW::BuildPotential(p, pot);
+    const RW::BoundResult b = RW::SolveBound(p, pot);
+
+    check(b.converged, "B1a the Cu 3d level converges in the self-consistent Xalpha field");
+    check(b.eps_hartree < 0.0L, "B1b the eigenvalue is negative, i.e. the level is bound");
+    check(b.nodes == p.initial_n - p.initial_l - 1,
+          "B1c the node count of u equals n - l - 1");
+    std::printf("      B1 n=%d l=%d  eps = %.9Lf Hartree  nodes = %d\n",
+                p.initial_n, p.initial_l, b.eps_hartree, b.nodes);
+
+    //  格子はポテンシャルの数表そのものであること。終状態と同じ場を見ている
+    //  ことの機械的な確認である。
+    check(b.R.size() == pot.r_bohr_.size() && b.u.size() == pot.r_bohr_.size(),
+          "B2a the bound-state grid is the potential table itself");
+    int grid_bad = 0;
+    for(std::size_t i = 0; i < b.R.size(); ++i){
+        if(b.R.r_bohr[i] != pot.r_bohr_[i]) ++grid_bad;
+        if(b.u.r_bohr[i] != pot.r_bohr_[i]) ++grid_bad;
+    }
+    check(grid_bad == 0, "B2b every abscissa equals the corresponding potential abscissa");
+
+    //  R = u / r が全ビットで成り立つこと。
+    int ru_bad = 0;
+    for(std::size_t i = 0; i < b.R.size(); ++i){
+        if(b.R.y[i] != b.u.y[i] / b.u.r_bohr[i]) ++ru_bad;
+    }
+    check(ru_bad == 0, "B2c R equals u / r bit for bit");
+
+    //  規格化。ThRadialBoundState は Integral[u^2 dr] = 1 で返す。
+    //  対数格子なので Integral[u^2 r dx] を台形則で積む。
+    LD norm = 0.0L;
+    for(std::size_t i = 1; i < b.u.size(); ++i){
+        const LD dr = b.u.r_bohr[i] - b.u.r_bohr[i-1];
+        norm += 0.5L * (b.u.y[i] * b.u.y[i] + b.u.y[i-1] * b.u.y[i-1]) * dr;
+    }
+    check(std::fabs(norm - 1.0L) < 1.0e-3L,
+          "B2d the trapezoid of u^2 dr is 1 to within 1e-3");
+    std::printf("      B2 Integral[u^2 dr] = %.9Lf\n", norm);
+
+    //  節の数が n - l - 1 に一致することを複数の準位で見る。
+    const int nl[][2] = { {1,0}, {2,0}, {2,1}, {3,0}, {4,0} };
+    int node_bad = 0;
+    int conv_bad = 0;
+    for(int i = 0; i < 5; ++i){
+        RW::Params q = p;
+        q.initial_n = nl[i][0];
+        q.initial_l = nl[i][1];
+        q.final_state_l = (nl[i][1] == 0) ? 1 : nl[i][1] - 1;
+        const RW::BoundResult c = RW::SolveBound(q, pot);
+        if(!c.converged) ++conv_bad;
+        if(c.nodes != q.initial_n - q.initial_l - 1) ++node_bad;
+    }
+    check(conv_bad == 0, "B3a the 1s, 2s, 2p, 3s and 4s levels all converge");
+    check(node_bad == 0, "B3b every node count equals n - l - 1");
+
+    //  未初期化のポテンシャルは送出すること。
+    {
+        ThAtomicPotential empty;
+        bool thrown = false;
+        try{ RW::SolveBound(p, empty); }
+        catch(const std::invalid_argument &){ thrown = true; }
+        catch(...){}
+        check(thrown, "B4a an uninitialised potential throws instead of reading an empty table");
+    }
+}
+
+// =====================================================================
+//  C 双極子選択則。S7i で追加した
+// =====================================================================
+static void testC()
+{
+    //  |l' - l| = 1 を満たさない組み合わせは送出すること。
+    int thrown = 0;
+    const int bad[][2] = { {1,1}, {2,0}, {0,0}, {1,3} };   //  {l', l}
+    for(int i = 0; i < 4; ++i){
+        RW::Params p;
+        p.final_state_l = bad[i][0];
+        p.initial_l     = bad[i][1];
+        p.initial_n     = bad[i][1] + 1;
+        bool t = false;
+        try{ RW::Validate(p); }
+        catch(const std::invalid_argument &){ t = true; }
+        catch(...){}
+        if(t) ++thrown;
+    }
+    check(thrown == 4, "C1a a channel with |l' - l| != 1 is rejected");
+
+    //  満たす組み合わせは受理すること。
+    int accepted = 0;
+    const int good[][2] = { {1,0}, {1,2}, {0,1}, {2,1}, {3,2} };
+    for(int i = 0; i < 5; ++i){
+        RW::Params p;
+        p.final_state_l = good[i][0];
+        p.initial_l     = good[i][1];
+        p.initial_n     = good[i][1] + 1;
+        bool t = false;
+        try{ RW::Validate(p); }
+        catch(...){ t = true; }
+        if(!t) ++accepted;
+    }
+    check(accepted == 5, "C1b a channel with |l' - l| = 1 is accepted");
+
+    //  0 <= l < n を満たさない組み合わせは送出すること。
+    //  EXPECT_THROW は testE9 の内側で定義され #undef されているので、ここでは
+    //  同じ判定を素直に書く。
+    {
+        const int bad_nl[][3] = { {2, 2, 1}, {0, 0, 1}, {3, -1, 0} };  //  {n, l, l'}
+        int t2 = 0;
+        for(int i = 0; i < 3; ++i){
+            RW::Params p;
+            p.initial_n     = bad_nl[i][0];
+            p.initial_l     = bad_nl[i][1];
+            p.final_state_l = bad_nl[i][2];
+            try{ RW::Validate(p); }
+            catch(const std::invalid_argument &){ ++t2; }
+            catch(...){}
+        }
+        check(t2 == 3, "C2a n < 1, l < 0 and l >= n are all rejected");
+    }
+
+    //  既定値が選択則を満たすこと。n = 3、l = 2、l' = 1 である。
+    {
+        RW::Params d;
+        bool t = false;
+        try{ RW::Validate(d); }
+        catch(...){ t = true; }
+        check(!t && d.initial_n == 3 && d.initial_l == 2 && d.final_state_l == 1,
+              "C2b the default Params is a legal 3d -> l' = 1 channel");
+    }
 }
 
 // =====================================================================
@@ -581,6 +770,8 @@ int main()
     testE9();
     testE10();
     testE11();
+    testB();
+    testC();
     std::printf("%s  failures = %d\n", g_fail ? "RESULT FAIL" : "RESULT OK", g_fail);
     return g_fail ? 1 : 0;
 }

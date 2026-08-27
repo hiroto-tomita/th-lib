@@ -33,7 +33,8 @@
  * ない。同じ物理を別の刻みで解くこともできるし、別の係数を選ぶこともできる。
  * これらは、選択の根拠を書ける場所 (使う側のヘッダ) に置く。所在は次である。
  *
- *   ThFinalStateRadial.h  kScfRMinBohr, kScfRMaxBohr, kScfPoints (SCF 格子の選択)
+ *   ThRadialWaveFunction.h  scf_r_min_bohr, scf_r_max_bohr, scf_points (SCF 格子の選択)
+ * [ORIG]  *   ThFinalStateRadial.h  kScfRMinBohr, kScfRMaxBohr, kScfPoints (SCF 格子の選択)
  *   ThXalphaPotential.h   kAlphaSlater, kAlphaGaspar, kAlphaEmpirical (モデルの係数)
  *                         kGridRMinMax, kGridRMaxMin (格子への要求)
  *   ThRadialBoundState.h  kDecayCut (打ち切り)
