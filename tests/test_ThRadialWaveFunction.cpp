@@ -386,9 +386,15 @@ static void testE9()
     #define EXPECT_THROW(stmt) do{ ++expected; \
         try{ stmt; }catch(const std::invalid_argument &){ ++thrown; }catch(...){} }while(0)
 
-    { RW::Params p; p.final_state_l = -1;      EXPECT_THROW(RW::Validate(p)); }
-    { RW::Params p; p.Ek_eV = 0.0L;            EXPECT_THROW(RW::Validate(p)); }
-    { RW::Params p; p.Ek_eV = -1.0L;           EXPECT_THROW(RW::Validate(p)); }
+    //  [S7j] final_state_l と Ek_eV は ValidateContinuum が見る。
+    { RW::Params p; p.final_state_l = -1;      EXPECT_THROW(RW::ValidateContinuum(p)); }
+    { RW::Params p; p.Ek_eV = 0.0L;            EXPECT_THROW(RW::ValidateContinuum(p)); }
+    { RW::Params p; p.Ek_eV = -1.0L;           EXPECT_THROW(RW::ValidateContinuum(p)); }
+    { RW::Params p; p.Ek_eV = std::numeric_limits<LD>::quiet_NaN();
+      EXPECT_THROW(RW::ValidateContinuum(p)); }
+// [ORIG]     { RW::Params p; p.final_state_l = -1;      EXPECT_THROW(RW::Validate(p)); }
+// [ORIG]     { RW::Params p; p.Ek_eV = 0.0L;            EXPECT_THROW(RW::Validate(p)); }
+// [ORIG]     { RW::Params p; p.Ek_eV = -1.0L;           EXPECT_THROW(RW::Validate(p)); }
     { RW::Params p; p.r0_bohr = 0.0L;          EXPECT_THROW(RW::Validate(p)); }
     { RW::Params p; p.a_bohr = p.r0_bohr;      EXPECT_THROW(RW::Validate(p)); }
     { RW::Params p; p.r_max_bohr = p.a_bohr;   EXPECT_THROW(RW::Validate(p)); }
@@ -636,8 +642,11 @@ static void testB()
     std::printf("      B1 n=%d l=%d  eps = %.9Lf Hartree  nodes = %d\n",
                 p.initial_n, p.initial_l, b.eps_hartree, b.nodes);
 
-    //  格子はポテンシャルの数表そのものであること。終状態と同じ場を見ている
-    //  ことの機械的な確認である。
+    //  格子はポテンシャルの数表そのものであること。
+    //  [S7j] 「終状態と同じ場を見ていることの機械的な確認である」という注釈を外した。
+    //  格子が一致することと、場が一致することは別である。場については B5 で見る。
+// [ORIG]     //  格子はポテンシャルの数表そのものであること。終状態と同じ場を見ている
+// [ORIG]     //  ことの機械的な確認である。
     check(b.R.size() == pot.r_bohr_.size() && b.u.size() == pot.r_bohr_.size(),
           "B2a the bound-state grid is the potential table itself");
     int grid_bad = 0;
@@ -690,6 +699,113 @@ static void testB()
         catch(...){}
         check(thrown, "B4a an uninitialised potential throws instead of reading an empty table");
     }
+
+    //  [S7j] 入口検査を SolveContinuum と同じ水準に揃えたこと。S7i のレビューの
+    //  minor-5 による。ポテンシャルの配列の長さが食い違う場合と、a_bohr が
+    //  Params と食い違う場合を送出する。
+    {
+        ThAtomicPotential broken = pot;
+        broken.V_hartree_.pop_back();          //  長さだけを崩す
+        bool thrown = false;
+        try{ RW::SolveBound(p, broken); }
+        catch(const std::invalid_argument &){ thrown = true; }
+        catch(...){}
+        check(thrown, "B4b inconsistent array lengths in the potential throw");
+    }
+    {
+        RW::Params q = p; q.a_bohr = p.a_bohr * 1.5L;
+        bool thrown = false;
+        try{ RW::SolveBound(q, pot); }
+        catch(const std::invalid_argument &){ thrown = true; }
+        catch(...){}
+        check(thrown, "B4c a_bohr differing from the potential throws");
+    }
+    {
+        RW::Params q = p; q.initial_n = 2; q.initial_l = 2;   //  l >= n
+        bool thrown = false;
+        try{ RW::SolveBound(q, pot); }
+        catch(const std::invalid_argument &){ thrown = true; }
+        catch(...){}
+        check(thrown, "B4d SolveBound rejects l >= n before running the solver");
+    }
+}
+
+// =====================================================================
+//  B5 始状態と終状態が同じ場を見ること。S7j で追加した
+// =====================================================================
+//  S7i は SolveBound が数表 pot.V_hartree_ をそのまま Numerov 法へ渡しており、
+//  マフィンティンの打ち切りを受けていなかった。連続状態は ThPhaseShift を通じて
+//  GetPotential_hartree を呼ぶので打ち切り後の場を見ており、両者が別の場を見て
+//  いた。S7i のレビューの major-1 である。
+//
+//  ここで見るのは次の3点である。いずれも旧実装へ戻すと落ちる。
+//
+//    B5a  r > a の格子点で、始状態が見た V が厳密に 0 であること
+//    B5b  打ち切り前の数表で解いた固有値と一致しないこと
+//    B5c  a_bohr を変えると固有値が動くこと
+//
+//  B5c が要である。旧実装では数表が a に依存しないので、a を変えても固有値は
+//  1ビットも動かなかった。
+static void testB5()
+{
+    RW::Params p;                       //  Cu、xalpha、n = 3、l = 2
+    ThAtomicPotential pot;
+    RW::BuildPotential(p, pot);
+    const RW::BoundResult b = RW::SolveBound(p, pot);
+
+    //  B5a  始状態が渡された V は SampleV 経由であり、r > a で 0 である。
+    const RW::Curve v = RW::SampleV(pot, pot.r_bohr_);
+    int beyond = 0, nonzero = 0, inside_bad = 0;
+    for(std::size_t i = 0; i < v.y.size(); ++i){
+        if(v.r_bohr[i] > pot.a_bohr_){
+            ++beyond;
+            if(v.y[i] != 0.0L) ++nonzero;
+        }else{
+            if(v.y[i] != pot.GetPotential_hartree(v.r_bohr[i])) ++inside_bad;
+        }
+    }
+    check(beyond > 0 && nonzero == 0 && inside_bad == 0,
+          "B5a the field handed to the bound solver is zero beyond a and the table inside");
+    std::printf("      B5a grid points with r > a : %d,  non-zero among them : %d\n",
+                beyond, nonzero);
+
+    //  B5b  打ち切り前の数表で解いたものとは違うこと。
+    const ThRadialBoundState::Level raw =
+        ThRadialBoundState::Solve(pot.ln_r_bohr_, pot.V_hartree_,
+                                  p.initial_n, p.initial_l);
+    check(raw.converged && b.eps_hartree != raw.eps_hartree,
+          "B5b the eigenvalue differs from the one obtained with the untruncated table");
+    std::printf("      B5b truncated = %.12Lf  untruncated = %.12Lf  difference = %.6Lg Hartree\n",
+                b.eps_hartree, raw.eps_hartree, b.eps_hartree - raw.eps_hartree);
+
+    //  B5b'  SampleV を渡した Numerov 法と全ビットで一致すること。
+    const ThRadialBoundState::Level same =
+        ThRadialBoundState::Solve(pot.ln_r_bohr_, v.y, p.initial_n, p.initial_l);
+    check(same.converged && b.eps_hartree == same.eps_hartree,
+          "B5c SolveBound equals a direct Numerov call on the sampled field, bit for bit");
+
+    //  B5d  a を変えると固有値が動くこと。旧実装では動かなかった。
+    RW::Params q = p;
+    q.a_bohr = 3.0L;
+    ThAtomicPotential potq;
+    RW::BuildPotential(q, potq);
+    const RW::BoundResult bq = RW::SolveBound(q, potq);
+    check(bq.converged && bq.eps_hartree != b.eps_hartree,
+          "B5d the eigenvalue responds to the muffin-tin radius");
+    std::printf("      B5d a = %.1Lf : %.12Lf   a = %.1Lf : %.12Lf Hartree\n",
+                p.a_bohr, b.eps_hartree, q.a_bohr, bq.eps_hartree);
+
+    //  B5e  数表そのものは a に依存しないこと。動くのは打ち切りだけである。
+    int table_bad = 0;
+    if(pot.V_hartree_.size() != potq.V_hartree_.size()){
+        table_bad = 1;
+    }else{
+        for(std::size_t i = 0; i < pot.V_hartree_.size(); ++i){
+            if(pot.V_hartree_[i] != potq.V_hartree_[i]) ++table_bad;
+        }
+    }
+    check(table_bad == 0,
+          "B5e the SCF table itself does not depend on a, so B5d isolates the truncation");
 }
 
 // =====================================================================
@@ -706,7 +822,8 @@ static void testC()
         p.initial_l     = bad[i][1];
         p.initial_n     = bad[i][1] + 1;
         bool t = false;
-        try{ RW::Validate(p); }
+        try{ RW::ValidateChannel(p); }
+// [ORIG]         try{ RW::Validate(p); }
         catch(const std::invalid_argument &){ t = true; }
         catch(...){}
         if(t) ++thrown;
@@ -722,7 +839,8 @@ static void testC()
         p.initial_l     = good[i][1];
         p.initial_n     = good[i][1] + 1;
         bool t = false;
-        try{ RW::Validate(p); }
+        try{ RW::ValidateChannel(p); }
+// [ORIG]         try{ RW::Validate(p); }
         catch(...){ t = true; }
         if(!t) ++accepted;
     }
@@ -739,7 +857,8 @@ static void testC()
             p.initial_n     = bad_nl[i][0];
             p.initial_l     = bad_nl[i][1];
             p.final_state_l = bad_nl[i][2];
-            try{ RW::Validate(p); }
+            try{ RW::ValidateBound(p); }
+// [ORIG]             try{ RW::Validate(p); }
             catch(const std::invalid_argument &){ ++t2; }
             catch(...){}
         }
@@ -750,10 +869,100 @@ static void testC()
     {
         RW::Params d;
         bool t = false;
-        try{ RW::Validate(d); }
+        try{ RW::Validate(d); RW::ValidateContinuum(d); RW::ValidateBound(d); RW::ValidateChannel(d); }
+// [ORIG]         try{ RW::Validate(d); }
         catch(...){ t = true; }
         check(!t && d.initial_n == 3 && d.initial_l == 2 && d.final_state_l == 1,
               "C2b the default Params is a legal 3d -> l' = 1 channel");
+    }
+
+    //  [S7j] SolveContinuum が選択則を要求しないこと。S7i のレビューの minor-4。
+    //  位相シフトだけが欲しい呼び出し側が initial_n と initial_l を整えずに済む。
+    {
+        RW::Params p;
+        p.form = RW::coulomb; p.Z = 1;
+        p.n_step_inside = 200; p.n_step_outside = 100;
+        p.final_state_l = 2; p.initial_l = 2;      //  |l' - l| = 0
+        bool t = false;
+        try{
+            ThAtomicPotential pot;
+            RW::BuildPotential(p, pot);
+            RW::SolveContinuum(p, pot);
+        }catch(...){ t = true; }
+        check(!t, "C3a SolveContinuum runs for a channel that breaks the selection rule");
+
+        //  同じ Params を ValidateChannel へ渡すと送出すること。
+        bool t2 = false;
+        try{ RW::ValidateChannel(p); }
+        catch(const std::invalid_argument &){ t2 = true; }
+        catch(...){}
+        check(t2, "C3b the same Params is rejected by ValidateChannel");
+    }
+}
+
+// =====================================================================
+//  D Z による n の上限。S7j で追加した
+// =====================================================================
+//  ユーザーの指示により、xalpha では基底状態配置で占有される最大の主量子数を
+//  始状態の n の上限とする。l には上限を課さない。
+static void testD()
+{
+    //  D1a  MaxInitialN の実測値。
+    const int zs[]   = { 1, 6, 13, 29, 46, 79, 92 };
+    const int want[] = { 1, 2,  3,  4,  4,  6,  7 };
+    int bad = 0;
+    for(int i = 0; i < 7; ++i){
+        const int got = RW::MaxInitialN(zs[i]);
+        if(got != want[i]) ++bad;
+        std::printf("      D1 MaxInitialN(%2d) = %d\n", zs[i], got);
+    }
+    check(bad == 0, "D1a MaxInitialN matches the ground configuration for seven elements");
+
+    //  Z = 46 (Pd) は 5s の2電子がすべて 4d へ移るので 5 ではなく 4 である。
+    check(RW::MaxInitialN(46) == 4,
+          "D1b Pd reaches n = 4 because its 5s shell is empty in the ground state");
+
+    //  定義域外は送出すること。
+    {
+        int t = 0;
+        const int outside[] = { 0, -1, 93 };
+        for(int i = 0; i < 3; ++i){
+            try{ RW::MaxInitialN(outside[i]); }
+            catch(const std::invalid_argument &){ ++t; }
+            catch(...){}
+        }
+        check(t == 3, "D1c Z outside [1, 92] throws");
+    }
+
+    //  D2a  xalpha では n > MaxInitialN(Z) を送出すること。
+    {
+        RW::Params p; p.Z = 13; p.initial_n = 4; p.initial_l = 0; p.final_state_l = 1;
+        bool t = false;
+        try{ RW::ValidateBound(p); }
+        catch(const std::invalid_argument &){ t = true; }
+        catch(...){}
+        check(t, "D2a xalpha rejects n above the outermost occupied shell");
+    }
+    //  D2b  上限ちょうどは受理すること。
+    {
+        RW::Params p; p.Z = 13; p.initial_n = 3; p.initial_l = 2; p.final_state_l = 1;
+        bool t = false;
+        try{ RW::ValidateBound(p); }catch(...){ t = true; }
+        check(!t, "D2b n at the ceiling is accepted, and l is not restricted");
+    }
+    //  D2c  coulomb では上限を課さないこと。
+    {
+        RW::Params p; p.form = RW::coulomb; p.Z = 13;
+        p.initial_n = 9; p.initial_l = 0; p.final_state_l = 1;
+        bool t = false;
+        try{ RW::ValidateBound(p); }catch(...){ t = true; }
+        check(!t, "D2c coulomb does not impose the ceiling");
+    }
+    //  D2d  既定値は上限の内側であること。
+    {
+        RW::Params d;
+        check(d.initial_n <= RW::MaxInitialN(d.Z),
+              "D2d the default n = 3 lies within the ceiling for the default Z = 29");
     }
 }
 
@@ -771,7 +980,9 @@ int main()
     testE10();
     testE11();
     testB();
+    testB5();
     testC();
+    testD();
     std::printf("%s  failures = %d\n", g_fail ? "RESULT FAIL" : "RESULT OK", g_fail);
     return g_fail ? 1 : 0;
 }

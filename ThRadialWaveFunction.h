@@ -27,9 +27,40 @@
  *  始状態と終状態を1つのパラメータから導く
  * =========================================================
  * 光電子放出は、同じ原子の同じ場の中で起きる遷移である。始状態の束縛準位も
- * 終状態の連続状態も、同じ自己無撞着場を見ていなければ意味がない。
+ * 終状態の連続状態も、同じ場を見ていなければ意味がない。
  * そこで Params を1つにし、BuildPotential が作った ThAtomicPotential を
  * SolveBound と SolveContinuum の双方へ渡す形にした。
+ * [ORIG]  * 終状態の連続状態も、同じ自己無撞着場を見ていなければ意味がない。
+ *
+ * =========================================================
+ *  両者が見る場はマフィンティン打ち切り後の V である
+ * =========================================================
+ * [S7j] 双方が見る場を V_MT(r) に揃えた。V_MT は数表の V を r <= a で、0 を r > a
+ * で取る。ThAtomicPotential::GetPotential_hartree がこの関数そのものである。
+ *
+ * S7i までは SolveBound が数表 pot.V_hartree_ をそのまま Numerov 法へ渡しており、
+ * 打ち切りを受けていなかった。一方で連続状態は ThPhaseShift を通じて
+ * GetPotential_hartree を呼ぶので打ち切り後の場を見ていた。両者が別の場を見て
+ * いたことになる。S7i のレビューの major-1 である。
+ *
+ * 揃える向きは打ち切り後に一択である。マフィンティン形式は球外で V = 0 を前提に
+ * j_l と y_l へ接続するので、連続状態を打ち切り前の場で解くことはできない。
+ * 打ち切り前の場で解くには残留イオンのクーロン尾に合わせてクーロン関数 F_l と G_l
+ * へ接続する必要があり、ThPhaseShift はそれを持たない。
+ *
+ * 揃える理由は双極子行列要素の長さ形式と速度形式の一致である。両者を結ぶ恒等式
+ *
+ *     <f|p|i> = i (E_f - E_i) <f|r|i>
+ *
+ * は |i> と |f> が同一の H の固有状態であるときにのみ成り立つ。異なる H を使うと
+ * 2つの形式が数値誤差を超えて食い違い、実装の健全性を測れなくなる。
+ * l' = l +- 1 なので <f|i> = 0 は球面調和関数から従い、直交性は根拠にならない。
+ *
+ * 代償を書いておく。打ち切り後の準位は孤立原子の準位ではない。Cu の 3d では
+ * Integral[u^2 dr] の 7.6% が r > a にあり、V は r = a で 0.60 Hartree 跳ぶ。
+ * これは V_MT が自由原子の Xα 場を単に a で切っただけであることの帰結である。
+ * 固体中の原子として正しくするには、隣接原子の重ね合わせとマフィンティンゼロを
+ * 入れて閉じ込め条件下で SCF を解き直す必要がある。本ヘッダはそこまで持たない。
  *
  * Xα の自己無撞着場は Cu で 0.2 から 0.5 秒かかる。呼び出し側がポテンシャルを
  * 保持すれば、1回解くだけで両方の状態が得られる。
@@ -37,9 +68,17 @@
  * =========================================================
  *  遷移チャネル
  * =========================================================
- * 双極子遷移の選択則は Delta l = +-1 である。Validate は
- * |final_state_l - initial_l| = 1 を課す。選択則を満たさない組み合わせは
- * 光電子放出として起きないので、入口で拒否する。
+ * 双極子遷移の選択則は Delta l = +-1 である。ValidateChannel が
+ * |final_state_l - initial_l| = 1 を課す。
+ *
+ * [S7j] この検査を SolveContinuum から外した。本ヘッダは MSPEA と Photoionization
+ * も共有する計算層であり、位相シフトを l = 0 から l_max まで一括して得たい用途で、
+ * 遷移チャネルと無関係な initial_n と initial_l の整合を作らせるべきではない。
+ * 選択則は物理なのでここに置き、課すかどうかの判断はアプリ層
+ * (RadialWaveFunction_io.h の ValidateApp) が持つ。S7i のレビューの minor-4 による。
+ * [ORIG]  * 双極子遷移の選択則は Delta l = +-1 である。Validate は
+ * [ORIG]  * |final_state_l - initial_l| = 1 を課す。選択則を満たさない組み合わせは
+ * [ORIG]  * 光電子放出として起きないので、入口で拒否する。
  *
  * =========================================================
  *  接続の規約 (連続状態)
@@ -224,30 +263,70 @@ struct ContinuumResult
 //  引数検査
 // ---------------------------------------------------------------------
 /*!
- * \brief Params の契約を検査する。違反は std::invalid_argument で送出する。
+ * \brief xalpha の基底状態配置で占有される最大の主量子数を返す。1 <= Z <= 92。
+ *
+ * [S7j] 始状態の n の上限を Z から決めるために足した。ユーザーの指示による。
+ *
+ * 出どころは ThXalphaPotential::GroundConfiguration であり、Madelung 順に実測の
+ * 補正表を加えた基底状態配置を返す。q = 0 の殻は含まれないので、Pd のように
+ * 5s の2電子がすべて 4d へ移る元素では 5 ではなく 4 になる。
+ *
+ * l には上限を課さない。Cu の n = 4 で l = 1 (4p) は占有されていないが受理する。
+ * Xα の場で束縛しなければ SolveBound が std::runtime_error で送出する。
+ * 占有殻に限る案は採らなかった。ユーザーの選択による。
+ */
+inline int MaxInitialN(int Z)
+{
+    const std::vector<ThXalphaPotential::Shell> sh =
+        ThXalphaPotential::GroundConfiguration(Z);   //  Z の範囲はここで検査される
+    int nmax = 0;
+    for(int i = 0; i < static_cast<int>(sh.size()); ++i){
+        const std::size_t s = static_cast<std::size_t>(i);
+        if(sh[s].n > nmax) nmax = sh[s].n;
+    }
+    return nmax;
+}
+
+/*!
+ * \brief 束縛状態と連続状態に共通する契約を検査する。
+ *
+ * 違反は std::invalid_argument で送出する。
  *
  * alpha と Z の範囲は form によって変わる。alpha は xalpha のときだけ意味を持つ
  * ので、coulomb では検査しない。Z は xalpha が 1 から 92 (GroundConfiguration の
  * 定義域)、coulomb が 0 以上 (0 は V = 0 の自由粒子) である。
  *
- * 始状態については 0 <= l < n を課す。束縛状態が存在する条件である。
- * さらに |l' - l| = 1 を課す。双極子選択則であり、これを満たさない組み合わせは
- * 光電子放出として起きない。
+ * [S7j] 終状態だけに関わる項目 (final_state_l、Ek_eV) を ValidateContinuum へ、
+ * 始状態だけに関わる項目 (initial_n、initial_l) を ValidateBound へ、遷移チャネル
+ * を ValidateChannel へ移した。本関数はポテンシャルの構築に要る項目だけを見る。
+ * S7i のレビューの minor-4 と minor-5 による。呼ぶ側は次である。
+ *
+ *   BuildPotential     Validate
+ *   SolveContinuum     ValidateContinuum (内部で Validate)
+ *   SolveBound         ValidateBound     (内部で Validate)
+ *   アプリ層           上の3本と ValidateChannel
+ *
+ * [ORIG]  * \brief Params の契約を検査する。違反は std::invalid_argument で送出する。
+ * [ORIG]  * 始状態については 0 <= l < n を課す。束縛状態が存在する条件である。
+ * [ORIG]  * さらに |l' - l| = 1 を課す。双極子選択則であり、これを満たさない組み合わせは
+ * [ORIG]  * 光電子放出として起きない。
  */
 inline void Validate(const Params &p)
 {
     const std::string tag = "ThRadialWaveFunction::Validate: ";
-    if(p.final_state_l < 0)          throw std::invalid_argument(tag + "final_state_l < 0");
-    if(!(p.Ek_eV > 0.0L))            throw std::invalid_argument(tag + "Ek_eV <= 0");
     if(!(p.r0_bohr > 0.0L))          throw std::invalid_argument(tag + "r0_bohr <= 0");
+// [ORIG]     if(p.final_state_l < 0)          throw std::invalid_argument(tag + "final_state_l < 0");
+// [ORIG]     if(!(p.Ek_eV > 0.0L))            throw std::invalid_argument(tag + "Ek_eV <= 0");
     if(!(p.a_bohr > p.r0_bohr))      throw std::invalid_argument(tag + "a_bohr <= r0_bohr");
     if(!(p.r_max_bohr > p.a_bohr))   throw std::invalid_argument(tag + "r_max_bohr <= a_bohr");
     if(p.n_step_inside  < 1)         throw std::invalid_argument(tag + "n_step_inside < 1");
     if(p.n_step_outside < 1)         throw std::invalid_argument(tag + "n_step_outside < 1");
-    if(!std::isfinite(p.a_bohr) || !std::isfinite(p.Ek_eV)
+    if(!std::isfinite(p.a_bohr)
        || !std::isfinite(p.r0_bohr) || !std::isfinite(p.r_max_bohr)){
         throw std::invalid_argument(tag + "non-finite value in the parameters");
     }
+// [ORIG]     if(!std::isfinite(p.a_bohr) || !std::isfinite(p.Ek_eV)
+// [ORIG]        || !std::isfinite(p.r0_bohr) || !std::isfinite(p.r_max_bohr)){
     if(p.form == xalpha){
         if(p.Z < 1 || p.Z > 92)      throw std::invalid_argument(tag + "Z is out of [1, 92] for xalpha");
         if(!std::isfinite(p.alpha) || p.alpha < 0.0L || p.alpha > 1.0L){
@@ -256,12 +335,79 @@ inline void Validate(const Params &p)
     }else{
         if(p.Z < 0)                  throw std::invalid_argument(tag + "Z < 0 for coulomb");
     }
-    //  [S7i] 始状態と遷移チャネル。
+}
+// [ORIG]     //  [S7i] 始状態と遷移チャネル。
+// [ORIG]     if(p.initial_n < 1)              throw std::invalid_argument(tag + "initial_n < 1");
+// [ORIG]     if(p.initial_l < 0)              throw std::invalid_argument(tag + "initial_l < 0");
+// [ORIG]     if(p.initial_l >= p.initial_n){
+// [ORIG]         throw std::invalid_argument(tag + "initial_l must be less than initial_n");
+// [ORIG]     }
+// [ORIG]     if(std::abs(p.final_state_l - p.initial_l) != 1){
+// [ORIG]         char buf[160];
+// [ORIG]         std::snprintf(buf, sizeof(buf),
+// [ORIG]                       "the dipole selection rule requires |final_state_l - initial_l| = 1, "
+// [ORIG]                       "got final_state_l = %d and initial_l = %d",
+// [ORIG]                       p.final_state_l, p.initial_l);
+// [ORIG]         throw std::invalid_argument(tag + buf);
+// [ORIG]     }
+// [ORIG] }
+
+/*!
+ * \brief 連続状態に固有の契約を検査する。Validate を含む。
+ *
+ * [S7j] 遷移チャネルは見ない。位相シフトだけが欲しい呼び出し側が initial_n と
+ * initial_l を整えずに済むようにするためである。S7i のレビューの minor-4 による。
+ */
+inline void ValidateContinuum(const Params &p)
+{
+    Validate(p);
+    const std::string tag = "ThRadialWaveFunction::ValidateContinuum: ";
+    if(p.final_state_l < 0)          throw std::invalid_argument(tag + "final_state_l < 0");
+    if(!(p.Ek_eV > 0.0L))            throw std::invalid_argument(tag + "Ek_eV <= 0");
+    if(!std::isfinite(p.Ek_eV))      throw std::invalid_argument(tag + "Ek_eV is not finite");
+}
+
+/*!
+ * \brief 束縛状態に固有の契約を検査する。Validate を含む。
+ *
+ * 0 <= l < n は束縛状態が存在する条件である。
+ *
+ * [S7j] xalpha ではさらに n <= MaxInitialN(Z) を課す。Z が決まれば占有される殻が
+ * 決まるので、その外側の n を入口で拒否する。ユーザーの指示による。
+ * coulomb は基底状態配置を持たず Z = 0 も合法値なので、この上限は課さない。
+ */
+inline void ValidateBound(const Params &p)
+{
+    Validate(p);
+    const std::string tag = "ThRadialWaveFunction::ValidateBound: ";
     if(p.initial_n < 1)              throw std::invalid_argument(tag + "initial_n < 1");
     if(p.initial_l < 0)              throw std::invalid_argument(tag + "initial_l < 0");
     if(p.initial_l >= p.initial_n){
         throw std::invalid_argument(tag + "initial_l must be less than initial_n");
     }
+    if(p.form == xalpha){
+        const int nmax = MaxInitialN(p.Z);
+        if(p.initial_n > nmax){
+            char buf[176];
+            std::snprintf(buf, sizeof(buf),
+                          "initial_n = %d exceeds the outermost occupied shell of Z = %d "
+                          "(the ground configuration reaches n = %d)",
+                          p.initial_n, p.Z, nmax);
+            throw std::invalid_argument(tag + buf);
+        }
+    }
+}
+
+/*!
+ * \brief 遷移チャネルの選択則 |l' - l| = 1 を検査する。
+ *
+ * [S7j] Validate から切り出した。課すのはアプリ層の判断である。本ヘッダを
+ * 位相シフトの計算だけに使う呼び出し側は、これを呼ばない。
+ * S7i のレビューの minor-4 による。
+ */
+inline void ValidateChannel(const Params &p)
+{
+    const std::string tag = "ThRadialWaveFunction::ValidateChannel: ";
     if(std::abs(p.final_state_l - p.initial_l) != 1){
         char buf[160];
         std::snprintf(buf, sizeof(buf),
@@ -376,11 +522,30 @@ inline Curve SampleV(const ThAtomicPotential &pot,
 /*!
  * \brief 始状態の動径関数を解く。ThRadialBoundState::Solve へ委譲する。
  *
- * 格子はポテンシャルの数表そのものである。終状態と同じ場を見る。
+ * 格子はポテンシャルの数表そのものである。
  *
- * coulomb では格子が [r0, a] に切られているので、束縛状態がマフィンティン球の
- * 内側に閉じ込められる。計算はできるが、孤立原子の束縛準位ではない。
- * xalpha では [1e-6, 50] Bohr なので、外側の減衰まで格子に載る。
+ * [S7j] 渡す V を数表 pot.V_hartree_ から SampleV(pot, pot.r_bohr_).y へ変えた。
+ * SampleV は GetPotential_hartree を通るので、r > a で 0 になる。終状態が見るのと
+ * 同一の関数から標本化された V_MT を見ることになる。S7i のレビューの major-1 に
+ * よる。詳細は本ファイル冒頭の doc にある。
+ * [ORIG]  * 格子はポテンシャルの数表そのものである。終状態と同じ場を見る。
+ *
+ * r <= a では数表の値がそのまま戻る。3次スプラインは節点を厳密に通るので、
+ * P(x_i)/r_i は V_hartree_[i] と一致する。動くのは r > a の部分だけである。
+ *
+ * coulomb では格子が [r0, a] に切られているので打ち切りは何もせず、数値は動かない。
+ * 計算はできるが、束縛状態がマフィンティン球の内側に閉じ込められるので孤立原子の
+ * 束縛準位ではない。xalpha では格子が [1e-6, 50] Bohr なので、a より外の 218点
+ * (既定値の場合) が 0 に落ちる。xalpha でも閉じ込められる点は同じで、違うのは
+ * 格子の外端だけである。
+ * [ORIG]  * coulomb では格子が [r0, a] に切られているので、束縛状態がマフィンティン球の
+ * [ORIG]  * 内側に閉じ込められる。計算はできるが、孤立原子の束縛準位ではない。
+ * [ORIG]  * xalpha では [1e-6, 50] Bohr なので、外側の減衰まで格子に載る。
+ *
+ * [S7j] 入口検査を SolveContinuum と同じ水準に揃えた。ValidateBound と、ポテンシャル
+ * の3本の配列の長さの一致、および a_bohr の一致を見る。ThAtomicPotential のメンバは
+ * すべて public なので、長さの一致はクラス外から破れる。S7i のレビューの minor-5 に
+ * よる。
  *
  * 収束しなかった場合は std::runtime_error を送出する。無言で未収束の準位を
  * 返さない。BuildPotential が Xα の未収束で送出するのと同じ形である。
@@ -388,12 +553,25 @@ inline Curve SampleV(const ThAtomicPotential &pot,
 inline BoundResult SolveBound(const Params &p, const ThAtomicPotential &pot)
 {
     const std::string tag = "ThRadialWaveFunction::SolveBound: ";
+    ValidateBound(p);
     if(!pot.SplineP().IsReady() || pot.ln_r_bohr_.empty()){
         throw std::invalid_argument(tag + "the potential is not initialized");
     }
+    if(pot.r_bohr_.size() != pot.ln_r_bohr_.size()
+       || pot.V_hartree_.size() != pot.ln_r_bohr_.size()){
+        throw std::invalid_argument(tag + "the potential arrays have inconsistent lengths");
+    }
+    if(std::fabs(pot.a_bohr_ - p.a_bohr) > 1.0e-15L * p.a_bohr){
+        throw std::invalid_argument(tag + "a_bohr differs between Params and the potential");
+    }
+    //  [S7j] 終状態と同じ V_MT を見る。GetPotential_hartree が r > a で 0 を返す。
+    const Curve v_mt = SampleV(pot, pot.r_bohr_);
     const ThRadialBoundState::Level lv =
-        ThRadialBoundState::Solve(pot.ln_r_bohr_, pot.V_hartree_,
+        ThRadialBoundState::Solve(pot.ln_r_bohr_, v_mt.y,
                                   p.initial_n, p.initial_l);
+// [ORIG]     const ThRadialBoundState::Level lv =
+// [ORIG]         ThRadialBoundState::Solve(pot.ln_r_bohr_, pot.V_hartree_,
+// [ORIG]                                   p.initial_n, p.initial_l);
     if(!lv.converged){
         char buf[160];
         std::snprintf(buf, sizeof(buf),
@@ -435,7 +613,8 @@ inline BoundResult SolveBound(const Params &p, const ThAtomicPotential &pot)
 inline ContinuumResult SolveContinuum(const Params &p, const ThAtomicPotential &pot)
 {
     const std::string tag = "ThRadialWaveFunction::SolveContinuum: ";
-    Validate(p);
+    ValidateContinuum(p);
+// [ORIG]     Validate(p);
     CheckInnerEnd(p, pot);
 
     const int l  = p.final_state_l;
