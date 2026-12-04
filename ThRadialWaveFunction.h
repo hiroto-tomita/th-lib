@@ -69,7 +69,7 @@
  *  遷移チャネル
  * =========================================================
  * 双極子遷移の選択則は Delta l = +-1 である。ValidateChannel が
- * |final_state_l - initial_l| = 1 を課す。
+ * |final_l - initial_l| = 1 を課す。
  *
  * [S7j] この検査を SolveContinuum から外した。本ヘッダは MSPEA と Photoionization
  * も共有する計算層であり、位相シフトを l = 0 から l_max まで一括して得たい用途で、
@@ -77,7 +77,7 @@
  * 選択則は物理なのでここに置き、課すかどうかの判断はアプリ層
  * (RadialWaveFunction_io.h の ValidateApp) が持つ。S7i のレビューの minor-4 による。
  * [ORIG]  * 双極子遷移の選択則は Delta l = +-1 である。Validate は
- * [ORIG]  * |final_state_l - initial_l| = 1 を課す。選択則を満たさない組み合わせは
+ * [ORIG]  * |final_l - initial_l| = 1 を課す。選択則を満たさない組み合わせは
  * [ORIG]  * 光電子放出として起きないので、入口で拒否する。
  *
  * =========================================================
@@ -154,22 +154,20 @@ namespace ThRadialWaveFunction {
 //! ポテンシャルの作り方。
 enum PotentialForm
 {
-    xalpha  = 0,   //!< Xα自己無撞着場。1 <= Z <= 92
-    coulomb = 1    //!< 切断クーロン V = -Z/r。Z >= 0。Z = 0 は自由粒子
+    xalpha  = 0,   // Xα自己無撞着場 (1 <= Z <= 92)
+    coulomb = 1    // 切断クーロン (V = -Z/r). Z >= 0. Z = 0 は自由粒子
 };
 
-//  [S7i] 定数の接頭辞 k を外し、小文字スネークケースにした。PhysicalConst.h の
-//  cnst::pi、cnst::hartree_to_ev と同じ形である。ユーザーの指示による。
-//! Xα の自己無撞着場を解く格子。内端 <= 1e-4 Bohr、外端 >= 20 Bohr が要る。
+// Xαの自己無撞着場を解く格子。内端 <= 1e-4 Bohr、外端 >= 20 Bohr が要る。
 constexpr long double scf_r_min_bohr = 1.0e-6L;
 constexpr long double scf_r_max_bohr = 50.0L;
 constexpr int         scf_points     = 1200;
 
-//! 1本の曲線。r_bohr と y は同じ長さである。
+// 1本の曲線。r_bohr と y は同じ長さである。
 struct Curve
 {
-    std::vector<long double> r_bohr;   //!< 横軸 [Bohr]
-    std::vector<long double> y;        //!< 縦軸
+    std::vector<long double> r_bohr;   //横軸 [Bohr]
+    std::vector<long double> y;        //縦軸
     std::size_t size() const { return r_bohr.size(); }
     void clear() { r_bohr.clear(); y.clear(); }
 };
@@ -177,15 +175,12 @@ struct Curve
 /*!
  * \brief 始状態と終状態の双方が読むパラメータ。12項目。
  *
- * 既定値は Cu、マフィンティン半径2 Bohr、始状態 3d、終状態 l' = 1、100 eV である。
- * 3d から l' = 1 は Delta l = -1 にあたり、双極子選択則を満たす。
- *
  * r0_bohr には下限がある。ポテンシャルの数表の内端より内側を指定してはならない。
  * xalpha では SCF 格子の内端 scf_r_min_bohr (1e-6 Bohr) であり、coulomb では
  * InitCoulomb が r0_bohr 自身から格子を張るので制約にならない。
  * 検査は CheckInnerEnd が行う (Validate は pot を知らない) 。
  *
- * n_step_inside と n_step_outside は int である。ステップ数が int の表現範囲に
+ * n_step_in と n_step_out は int である。ステップ数が int の表現範囲に
  * 収まることを前提とする。Validate は下限 (1 以上) しか課さない。上限側では
  * n_step_inside + 1 と n_step_outside + 1、および球内と球外の点数の和が
  * 桁あふれしうるが、ここでは検査しない。アプリ層の入口が上限を課す。
@@ -193,22 +188,20 @@ struct Curve
 struct Params
 {
     //  --- ポテンシャル ---
-    int           Z              = 29;        //!< 原子番号
-    PotentialForm form           = xalpha;    //!< ポテンシャルの作り方
-    long double   alpha          = ThXalphaPotential::kAlphaEmpirical;  //!< Xα の係数
-    long double   a_bohr         = 2.0L;      //!< マフィンティン半径 [Bohr]
-    long double   r0_bohr        = 1.0e-4L;   //!< 球内積分の内端 [Bohr]
-    int           n_step_inside  = 4000;      //!< 球内の描画ステップ数 (RK4)
-
-    //  --- 終状態 (連続) ---
-    int           final_state_l  = 1;         //!< 終状態の方位量子数 l'
-    long double   Ek_eV          = 100.0L;    //!< 運動エネルギー [eV]
-    long double   r_max_bohr     = 10.0L;     //!< 球外の描画範囲の外端 [Bohr]
-    int           n_step_outside = 2000;      //!< 球外の描画ステップ数
-
+    int           Z              = 29;        //原子番号
+    PotentialForm form           = xalpha;    //ポテンシャルの作り方
+    long double   alpha          = ThXalphaPotential::kAlphaEmpirical;  //!< Xα の係数 α
+    long double   mt_bohr        = 2.0L;      //マフィンティン半径 [Bohr]
+    long double   r0_bohr        = 1.0e-4L;   //球内積分の内端 [Bohr]
+    int           steps_inside   = 4000;      //球内の描画ステップ数 (RK4)
     //  --- 始状態 (束縛) ---
-    int           initial_n      = 3;         //!< 始状態の主量子数 n
-    int           initial_l      = 2;         //!< 始状態の方位量子数 l
+    int           initial_n      = 3;         //始状態の主量子数 n
+    int           initial_l      = 2;         //始状態の方位量子数 l
+    //  --- 終状態 (連続) ---
+    int           final_l        = 1;         //終状態の方位量子数 l'
+    long double   Ek_eV          = 100.0L;    //運動エネルギー [eV]
+    long double   rmax_bohr      = 10.0L;     //球外の描画範囲の外端 [Bohr]
+    int           steps_outside  = 2000;      //球外の描画ステップ数
 };
 
 /*!
@@ -317,12 +310,12 @@ inline void Validate(const Params &p)
     if(!(p.r0_bohr > 0.0L))          throw std::invalid_argument(tag + "r0_bohr <= 0");
 // [ORIG]     if(p.final_state_l < 0)          throw std::invalid_argument(tag + "final_state_l < 0");
 // [ORIG]     if(!(p.Ek_eV > 0.0L))            throw std::invalid_argument(tag + "Ek_eV <= 0");
-    if(!(p.a_bohr > p.r0_bohr))      throw std::invalid_argument(tag + "a_bohr <= r0_bohr");
-    if(!(p.r_max_bohr > p.a_bohr))   throw std::invalid_argument(tag + "r_max_bohr <= a_bohr");
-    if(p.n_step_inside  < 1)         throw std::invalid_argument(tag + "n_step_inside < 1");
-    if(p.n_step_outside < 1)         throw std::invalid_argument(tag + "n_step_outside < 1");
-    if(!std::isfinite(p.a_bohr)
-       || !std::isfinite(p.r0_bohr) || !std::isfinite(p.r_max_bohr)){
+    if(!(p.mt_bohr > p.r0_bohr))      throw std::invalid_argument(tag + "a_bohr <= r0_bohr");
+    if(!(p.rmax_bohr > p.mt_bohr))   throw std::invalid_argument(tag + "r_max_bohr <= a_bohr");
+    if(p.steps_inside  < 1)         throw std::invalid_argument(tag + "n_step_inside < 1");
+    if(p.steps_outside < 1)         throw std::invalid_argument(tag + "n_step_outside < 1");
+    if(!std::isfinite(p.mt_bohr)
+       || !std::isfinite(p.r0_bohr) || !std::isfinite(p.rmax_bohr)){
         throw std::invalid_argument(tag + "non-finite value in the parameters");
     }
 // [ORIG]     if(!std::isfinite(p.a_bohr) || !std::isfinite(p.Ek_eV)
@@ -362,7 +355,7 @@ inline void ValidateContinuum(const Params &p)
 {
     Validate(p);
     const std::string tag = "ThRadialWaveFunction::ValidateContinuum: ";
-    if(p.final_state_l < 0)          throw std::invalid_argument(tag + "final_state_l < 0");
+    if(p.final_l < 0)          throw std::invalid_argument(tag + "final_state_l < 0");
     if(!(p.Ek_eV > 0.0L))            throw std::invalid_argument(tag + "Ek_eV <= 0");
     if(!std::isfinite(p.Ek_eV))      throw std::invalid_argument(tag + "Ek_eV is not finite");
 }
@@ -408,12 +401,12 @@ inline void ValidateBound(const Params &p)
 inline void ValidateChannel(const Params &p)
 {
     const std::string tag = "ThRadialWaveFunction::ValidateChannel: ";
-    if(std::abs(p.final_state_l - p.initial_l) != 1){
+    if(std::abs(p.final_l - p.initial_l) != 1){
         char buf[160];
         std::snprintf(buf, sizeof(buf),
                       "the dipole selection rule requires |final_state_l - initial_l| = 1, "
                       "got final_state_l = %d and initial_l = %d",
-                      p.final_state_l, p.initial_l);
+                      p.final_l, p.initial_l);
         throw std::invalid_argument(tag + buf);
     }
 }
@@ -438,7 +431,7 @@ inline void BuildPotential(const Params &p, ThAtomicPotential &out)
 {
     Validate(p);
     if(p.form == coulomb){
-        out.InitCoulomb(p.Z, p.a_bohr, p.r0_bohr, p.n_step_inside + 1);
+        out.InitCoulomb(p.Z, p.mt_bohr, p.r0_bohr, p.steps_inside + 1);
         return;
     }
     std::vector<long double> x((std::size_t)scf_points);
@@ -452,7 +445,7 @@ inline void BuildPotential(const Params &p, ThAtomicPotential &out)
     if(!scf.converged){
         throw std::runtime_error("ThRadialWaveFunction::BuildPotential: the Xalpha SCF did not converge");
     }
-    out.InitParamsFromGrid(x, scf.V_hartree, std::log(p.a_bohr), p.Z,
+    out.InitParamsFromGrid(x, scf.V_hartree, std::log(p.mt_bohr), p.Z,
                            ThCubicSpline::kNotAKnot);
 }
 
@@ -480,7 +473,7 @@ inline void CheckInnerEnd(const Params &p, const ThAtomicPotential &pot)
     if(!pot.SplineP().IsReady() || pot.ln_r_bohr_.empty()){
         throw std::invalid_argument(tag + "the potential is not initialized");
     }
-    if(std::fabs(pot.a_bohr_ - p.a_bohr) > 1.0e-15L * p.a_bohr){
+    if(std::fabs(pot.a_bohr_ - p.mt_bohr) > 1.0e-15L * p.mt_bohr){
         throw std::invalid_argument(tag + "a_bohr differs between Params and the potential");
     }
     const long double x_r0  = std::log(p.r0_bohr);
@@ -561,7 +554,7 @@ inline BoundResult SolveBound(const Params &p, const ThAtomicPotential &pot)
        || pot.V_hartree_.size() != pot.ln_r_bohr_.size()){
         throw std::invalid_argument(tag + "the potential arrays have inconsistent lengths");
     }
-    if(std::fabs(pot.a_bohr_ - p.a_bohr) > 1.0e-15L * p.a_bohr){
+    if(std::fabs(pot.a_bohr_ - p.mt_bohr) > 1.0e-15L * p.mt_bohr){
         throw std::invalid_argument(tag + "a_bohr differs between Params and the potential");
     }
     //  [S7j] 終状態と同じ V_MT を見る。GetPotential_hartree が r > a で 0 を返す。
@@ -617,7 +610,7 @@ inline ContinuumResult SolveContinuum(const Params &p, const ThAtomicPotential &
 // [ORIG]     Validate(p);
     CheckInnerEnd(p, pot);
 
-    const int l  = p.final_state_l;
+    const int l  = p.final_l;
     //  E = k^2/2 (原子単位) より k = sqrt(2E)。eV から Hartree は cnst::hartree_to_ev で割る。
     const long double k = std::sqrt(2.0L * p.Ek_eV / cnst::hartree_to_ev);
 
@@ -626,7 +619,7 @@ inline ContinuumResult SolveContinuum(const Params &p, const ThAtomicPotential &
 
     //  --- 球内。RK4 の記録をそのまま使う ---
     ThPhaseShift ps;
-    out.delta_rad = ps.ComputePhaseShiftAtL(pot, l, k, p.r0_bohr, p.n_step_inside, true);
+    out.delta_rad = ps.ComputePhaseShiftAtL(pot, l, k, p.r0_bohr, p.steps_inside, true);
     out.exp2i_delta = std::polar(1.0L, 2.0L * out.delta_rad);
     const ThPhaseShift::Profile &pf = ps.GetProfile();
     if(pf.size() < 2) throw std::runtime_error(tag + "the inside profile is empty");
@@ -634,7 +627,7 @@ inline ContinuumResult SolveContinuum(const Params &p, const ThAtomicPotential &
         throw std::runtime_error(tag + "the inside solution vanishes at the muffin-tin radius");
     }
     //  gamma = ( l + dL/dx (x_a) / L(x_a) ) / a。ThPhaseShift.h 118行と同じ式である。
-    out.gamma = ((long double)l + pf.dL.back() / pf.L.back()) / p.a_bohr;
+    out.gamma = ((long double)l + pf.dL.back() / pf.L.back()) / p.mt_bohr;
 
     //  for 文のイタレーションには int を使う (本プロジェクトの規約) 。
     const int ni = (int)pf.size();
@@ -654,7 +647,7 @@ inline ContinuumResult SolveContinuum(const Params &p, const ThAtomicPotential &
     //  --- 球外。標本点は [a, r_max] に限る。y_l は原点で発散する ---
     const long double cd = std::cos(out.delta_rad);
     const long double sd = std::sin(out.delta_rad);
-    const int no = p.n_step_outside + 1;
+    const int no = p.steps_outside + 1;
     out.R_outside.r_bohr.resize((std::size_t)no);  out.R_outside.y.resize((std::size_t)no);
     out.u_outside.r_bohr.resize((std::size_t)no);  out.u_outside.y.resize((std::size_t)no);
     out.asymptotic.r_bohr.resize((std::size_t)no); out.asymptotic.y.resize((std::size_t)no);
@@ -663,9 +656,9 @@ inline ContinuumResult SolveContinuum(const Params &p, const ThAtomicPotential &
         const std::size_t s = (std::size_t)i;
         //  端は乗加算の丸めを避けて a と r_max そのものを置く。
         long double r;
-        if(i == 0)            r = p.a_bohr;
-        else if(i + 1 == no)  r = p.r_max_bohr;
-        else r = p.a_bohr + (p.r_max_bohr - p.a_bohr) * (long double)i / (long double)p.n_step_outside;
+        if(i == 0)            r = p.mt_bohr;
+        else if(i + 1 == no)  r = p.rmax_bohr;
+        else r = p.mt_bohr + (p.rmax_bohr - p.mt_bohr) * (long double)i / (long double)p.steps_outside;
         ThBessel::sf_sph_bessel(l, k * r, jb);
         ThBessel::sf_sph_neumann(l, k * r, yb);
         const long double R = cd * jb[(std::size_t)l] - sd * yb[(std::size_t)l];

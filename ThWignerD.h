@@ -32,25 +32,25 @@
 #include <cmath>
 #include <algorithm>
 
+
 class ThWignerD
 {
 public:
     /*!
-     * \brief Wigner d-行列 d^l_{m'm}(beta) [実数, Edmonds 公式].
+     * \brief Wigner small d-matrix d_{m'm}^j(beta)
      * \param l   軌道量子数 (l >= 0)
      * \param mp  m' (-l <= mp <= l)
      * \param m   m  (-l <= m  <= l)
      * \param beta 回転角 [rad]  (通常 0 <= beta <= pi)
      */
-    static double SmallD(int l, int mp, int m, double beta);
+    static long double SmallD(int l, int mp, int m, long double beta);
 
     /*!
-     * \brief Full Wigner D-行列 D^l_{m'm}(alpha, beta, gamma) [複素数].
+     * \brief Wigner big D-matrix D_{m'm}^j(alpha, beta, gamma) [複素数].
      *        D^l_{m'm} = exp(-i*m'*alpha) * d^l_{m'm}(beta) * exp(-i*m*gamma)
      */
-    static std::complex<double> BigD(
-        int l, int mp, int m,
-        double alpha, double beta, double gamma);
+    static std::complex<long double> BigD(int l, int mp, int m,
+        long double alpha, long double beta, long double gamma);
 
     /*!
      * \brief 軌道 |l, m0> を ZYZ Euler 角 (alpha, beta, gamma) [rad] で回転させた
@@ -59,8 +59,8 @@ public:
      *
      *        (alpha=0, beta=0, gamma=0) のとき: n[m0+l]=1, 他は0 (回転なし)
      */
-    static std::vector<std::complex<double>> RotateState(
-        int l, int m0, double alpha, double beta, double gamma);
+    static std::vector<std::complex<long double>> RotateState(int l, int m0,
+        long double alpha, long double beta, long double gamma);
 
 private:
     /*!
@@ -82,11 +82,11 @@ inline double ThWignerD::logfact(int n)
     return tbl[static_cast<std::size_t>(n)];
 }
 
-inline double ThWignerD::SmallD(int l, int mp, int m, double beta)
+inline long double ThWignerD::SmallD(int l, int mp, int m, long double beta)
 {
-    if (l < 0)              return 0.0;
-    if (std::abs(mp) > l)   return 0.0;
-    if (std::abs(m)  > l)   return 0.0;
+    if(l < 0)             return 0.0L;
+    if(std::abs(mp) > l)  return 0.0L;
+    if(std::abs(m)  > l)  return 0.0L;
 
     const double cb = std::cos(beta * 0.5);
     const double sb = std::sin(beta * 0.5);
