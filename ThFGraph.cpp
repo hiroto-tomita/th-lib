@@ -30,6 +30,9 @@
 #include <QFileDialog>
 #include <QFile>
 #include <QTextStream>
+#include <QFileInfo>     // [Photoionization S1.3.1] 既存ファイルの確認 (SaveAsCSV)
+#include <QMessageBox>   // [Photoionization S1.3.1] 上書きの確認と書き出しの失敗の警告
+#include <QStringList>   // [Photoionization S1.3.1]
 #include <QtPrintSupport/QPrinter>
 #include <QPageSize>
 
@@ -165,7 +168,7 @@ bool ThFGraph::eventFilter(QObject *watched, QEvent *event)
         if(me->button() == Qt::RightButton){
             // Right-click: show context menu (replaces QEvent::ContextMenu which
             // would be swallowed by QGraphicsView's scene machinery)
-            showContextMenu(me->globalPosition().toPoint());
+            ShowContextMenu(me->globalPosition().toPoint());
             return true;
         }
         if(me->button() == Qt::LeftButton){
@@ -185,12 +188,12 @@ bool ThFGraph::eventFilter(QObject *watched, QEvent *event)
             QPointF sp = view_->mapToScene(me->pos());
             dragX1_ = static_cast<int>(sp.x());
             dragY1_ = static_cast<int>(sp.y());
-            updateRubberBand();
+            UpdateRubberBand();
         } else if(!(me->buttons() & Qt::LeftButton)){
             // Button released outside the window — cancel drag
             if(dragActive_){
                 dragActive_ = false;
-                clearRubberBand();
+                ClearRubberBand();
             }
         }
         break;
@@ -205,9 +208,9 @@ bool ThFGraph::eventFilter(QObject *watched, QEvent *event)
             dragY1_ = static_cast<int>(sp.y());
             dragActive_ = false;
             if(dragX0_ != dragX1_ && dragY0_ != dragY1_){
-                applyDragZoom();
+                ApplyDragZoom();
             }
-            clearRubberBand();
+            ClearRubberBand();
         }
         break;
     }
@@ -217,8 +220,8 @@ bool ThFGraph::eventFilter(QObject *watched, QEvent *event)
         auto *me = static_cast<QMouseEvent *>(event);
         if(me->button() == Qt::LeftButton){
             dragActive_ = false;
-            clearRubberBand();
-            autoScale();
+            ClearRubberBand();
+            AutoScale();
             return true;
         }
         break;
@@ -528,10 +531,27 @@ void ThFGraph::Draw1D(int W, int H)
     // [ORIG]                            toScrY(w.y[i], yMin, yMax, top,  bottom)));
     // [ORIG]     p.drawPolyline(pts);   // NaN/非正値も補間して接続（不正）。間引きなし。
     // [ORIG] }
-    // [MODIFIED 2026-06-17] (1) NaN/Inf・対数軸の非正値はセグメント境界として折れ線分割。
+    // [ORIG] // [MODIFIED 2026-06-17] (1) NaN/Inf・対数軸の非正値はセグメント境界として折れ線分割。
+    // [MODIFIED 2026-06-17] (1) NaN・対数軸の非正値・非有限の x はセグメント境界として折れ線分割。
     //                       (2) 点数が描画幅の 4 倍超なら min/max エンベロープに間引き。
+    // [Photoionization S1.3.1] (3) y の ±inf は枠のすぐ外 (+inf: top-1、-inf: bottom+1) に置き、
+    //                       隣の点から枠まで線を引く。対数軸の -inf は (1) と同じく分割する。
+    //                       符号の違う inf が隣り合うときは、その間を結ばない。
     p.setClipRect(left, top, right - left, bottom - top);
     const int plotW = right - left;
+    // [Photoionization S1.3.1] y のスクリーン座標。±inf 以外は toScrY と同じ値を返す。
+    auto mapY = [&](double y) -> double {
+        if(std::isinf(y)){
+            if(y > 0.0) return static_cast<double>(top - 1);
+            if(yLog_)   return std::numeric_limits<double>::quiet_NaN();
+            return static_cast<double>(bottom + 1);
+        }
+        return toScrY(y, yMin, yMax, top, bottom, yLog_);
+    };
+    // [Photoionization S1.3.1] y が +inf なら +1、-inf なら -1、それ以外は 0 を返す。
+    auto infSign = [](double y) -> int {
+        return std::isinf(y) ? (y > 0.0 ? 1 : -1) : 0;
+    };
     for(auto &kv : waves_){
         auto &w = kv.second;
         if(!w.lineVisible || w.x.empty()) continue;
@@ -545,10 +565,16 @@ void ThFGraph::Draw1D(int W, int H)
 
         if(!decimate){
             // 全点描画（NaN/非正で分割）
+            int prevInf = 0;   // [Photoionization S1.3.1] 直前に足した点の infSign
             for(size_t i = 0; i < n; ++i){
                 const double sx = toScrX(w.x[i], xMin, xMax, left, right, xLog_);
-                const double sy = toScrY(w.y[i], yMin, yMax, top,  bottom, yLog_);
-                if(!std::isfinite(sx) || !std::isfinite(sy)){ flushSeg(); continue; }
+                // [ORIG] const double sy = toScrY(w.y[i], yMin, yMax, top,  bottom, yLog_);
+                // [ORIG] if(!std::isfinite(sx) || !std::isfinite(sy)){ flushSeg(); continue; }
+                const double sy = mapY(w.y[i]);
+                if(!std::isfinite(sx) || !std::isfinite(sy)){ flushSeg(); prevInf = 0; continue; }
+                const int curInf = infSign(w.y[i]);
+                if(curInf != 0 && curInf == -prevInf) flushSeg();
+                prevInf = curInf;
                 seg.append(QPointF(sx, sy));
             }
             flushSeg();
@@ -563,10 +589,16 @@ void ThFGraph::Draw1D(int W, int H)
                     colHas = false;
                 }
             };
+            int prevInf = 0;   // [Photoionization S1.3.1] 直前の点の infSign
             for(size_t i = 0; i < n; ++i){
                 const double sx = toScrX(w.x[i], xMin, xMax, left, right, xLog_);
-                const double sy = toScrY(w.y[i], yMin, yMax, top,  bottom, yLog_);
-                if(!std::isfinite(sx) || !std::isfinite(sy)){ flushCol(); flushSeg(); continue; }
+                // [ORIG] const double sy = toScrY(w.y[i], yMin, yMax, top,  bottom, yLog_);
+                // [ORIG] if(!std::isfinite(sx) || !std::isfinite(sy)){ flushCol(); flushSeg(); continue; }
+                const double sy = mapY(w.y[i]);
+                if(!std::isfinite(sx) || !std::isfinite(sy)){ flushCol(); flushSeg(); prevInf = 0; continue; }
+                const int curInf = infSign(w.y[i]);
+                if(curInf != 0 && curInf == -prevInf){ flushCol(); flushSeg(); }
+                prevInf = curInf;
                 const int col = static_cast<int>(std::lround(sx));
                 if(!colHas || col != curCol){
                     flushCol();
@@ -596,49 +628,121 @@ void ThFGraph::Draw1D(int W, int H)
 // Interactive actions
 // ---------------------------------------------------------------------------
 
-void ThFGraph::autoScale()
+void ThFGraph::AutoScale()
 {
     autoMinMax_ = true;
     UpdateAll();
 }
 
-void ThFGraph::copyToClipboard()
+void ThFGraph::CopyToClipboard()
 {
     if(lastImage_.isNull()) return;
     QApplication::clipboard()->setImage(lastImage_);
 }
 
-void ThFGraph::saveAsCSV()
+void ThFGraph::SaveAsCSV()
 {
     if(!view_) return;
-    QString filename = QFileDialog::getSaveFileName(
-        view_, "Save wave as CSV", "wave.csv", "CSV (*.csv)");
-    if(filename.isEmpty()) return;
+    // [ORIG] QString filename = QFileDialog::getSaveFileName(
+    // [ORIG]     view_, "Save wave as CSV", "wave.csv", "CSV (*.csv)");
+    // [ORIG] if(filename.isEmpty()) return;
+    // [ORIG]
+    // [ORIG] QFile file(filename);
+    // [ORIG] if(!file.open(QIODevice::WriteOnly | QIODevice::Text)) return;
+    // [ORIG] QTextStream ts(&file);
+    // [ORIG]
+    // [ORIG] for(auto &kv : waves_){
+    // [ORIG]     ts << "# wave " << kv.first << "\n";
+    // [ORIG]     ts << "x,y\n";
+    // [ORIG]     auto &w = kv.second;
+    // [ORIG]     int n = static_cast<int>(std::min(w.x.size(), w.y.size()));
+    // [ORIG]     for(int i = 0; i < n; ++i){
+    // [ORIG]         ts << QString::number(w.x[i], 'g', 12)
+    // [ORIG]            << ","
+    // [ORIG]            << QString::number(w.y[i], 'g', 12)
+    // [ORIG]            << "\n";
+    // [ORIG]     }
+    // [ORIG]     ts << "\n";
+    // [ORIG] }
+    // [Photoionization S1.3.1] 曲線ごとに 1 ファイルを書く。ファイル名の規則は CsvPathForIndex、
+    //   書式は SaveWavesAsCsv にある。ここではダイアログと上書きの確認だけを行う。
+    const QString pattern = QFileDialog::getSaveFileName(
+        view_, "Save wave as CSV (# = wave number)", "wave#.csv", "CSV (*.csv)");
+    if(pattern.isEmpty() || waves_.empty()) return;
 
-    QFile file(filename);
-    if(!file.open(QIODevice::WriteOnly | QIODevice::Text)) return;
-    QTextStream ts(&file);
+    //既存のファイルが 1 つでもあれば、まとめて 1 回だけ上書きを確かめる
+    QStringList existing;
+    const int nWave = static_cast<int>(waves_.size());
+    for(int i = 0; i < nWave; ++i){
+        const QString path = CsvPathForIndex(pattern, i);
+        if(QFileInfo::exists(path)) existing << path;
+    }
+    if(!existing.isEmpty()){
+        const QMessageBox::StandardButton ans = QMessageBox::question(
+            view_, "Save wave as CSV",
+            "The following files already exist. Overwrite them?\n" + existing.join("\n"),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if(ans != QMessageBox::Yes) return;
+    }
 
-    for(auto &kv : waves_){
-        ts << "# wave " << kv.first << "\n";
-        ts << "x,y\n";
-        auto &w = kv.second;
-        int n = static_cast<int>(std::min(w.x.size(), w.y.size()));
+    QString failed;
+    if(!SaveWavesAsCsv(pattern, &failed)){
+        QMessageBox::warning(view_, "Save wave as CSV", "Could not write the file:\n" + failed);
+    }
+}
+
+// [Photoionization S1.3.1] ファイル名部分の最後の '#' を index に置き換える (ThFGraph.h の説明を参照)。
+QString ThFGraph::CsvPathForIndex(const QString &pattern, int index)
+{
+    const qsizetype sep = std::max(pattern.lastIndexOf('/'), pattern.lastIndexOf('\\'));
+    const QString dir  = pattern.left(sep + 1);   //区切りが無ければ sep = -1 で空になる
+    QString       name = pattern.mid(sep + 1);
+    const QString num  = QString::number(index);
+    const qsizetype hash = name.lastIndexOf('#');
+    if(hash >= 0){
+        name.replace(hash, 1, num);
+    } else {
+        const qsizetype dot = name.lastIndexOf('.');
+        if(dot >= 0) name.insert(dot, num);   //"data.csv" -> "data0.csv"
+        else         name.append(num);        //"data" -> "data0"
+    }
+    return dir + name;
+}
+
+// [Photoionization S1.3.1] 1 波形 1 ファイル。各ファイルは 1 行目から "x,y" の値である。
+bool ThFGraph::SaveWavesAsCsv(const QString &pattern, QString *failedPath) const
+{
+    int idx = 0;
+    for(const auto &kv : waves_){
+        const QString path = CsvPathForIndex(pattern, idx);
+        ++idx;
+        QFile file(path);
+        if(!file.open(QIODevice::WriteOnly | QIODevice::Text)){
+            if(failedPath) *failedPath = path;
+            return false;
+        }
+        QTextStream ts(&file);
+        const Wave &w = kv.second;
+        const int n = static_cast<int>(std::min(w.x.size(), w.y.size()));
         for(int i = 0; i < n; ++i){
             ts << QString::number(w.x[i], 'g', 12)
                << ","
                << QString::number(w.y[i], 'g', 12)
                << "\n";
         }
-        ts << "\n";
+        ts.flush();
+        if(ts.status() != QTextStream::Ok){
+            if(failedPath) *failedPath = path;
+            return false;
+        }
     }
+    return true;
 }
 
-void ThFGraph::saveAsPDF()
+void ThFGraph::SaveAsPDF()
 {
     if(!view_ || lastImage_.isNull()) return;
-    QString filename = QFileDialog::getSaveFileName(
-        view_, "Save image as PDF", "graph.pdf", "PDF (*.pdf)");
+    QString filename = QFileDialog::getSaveFileName(view_, "Save image as PDF", "graph.pdf", "PDF (*.pdf)");
     if(filename.isEmpty()) return;
 
     QPrinter printer(QPrinter::HighResolution);
@@ -661,7 +765,7 @@ void ThFGraph::saveAsPDF()
 // Rubber-band drag zoom
 // ---------------------------------------------------------------------------
 
-void ThFGraph::updateRubberBand()
+void ThFGraph::UpdateRubberBand()
 {
     if(!scene_) return;
     if(rubberBandItem_){
@@ -677,7 +781,7 @@ void ThFGraph::updateRubberBand()
     rubberBandItem_ = scene_->addRect(x, y, w, h, pen, Qt::NoBrush);
 }
 
-void ThFGraph::clearRubberBand()
+void ThFGraph::ClearRubberBand()
 {
     if(rubberBandItem_ && scene_){
         scene_->removeItem(rubberBandItem_);
@@ -686,7 +790,7 @@ void ThFGraph::clearRubberBand()
     rubberBandItem_ = nullptr;
 }
 
-void ThFGraph::applyDragZoom()
+void ThFGraph::ApplyDragZoom()
 {
     if(!view_) return;
 
@@ -738,7 +842,7 @@ void ThFGraph::applyDragZoom()
 // Context menu
 // ---------------------------------------------------------------------------
 
-void ThFGraph::showContextMenu(const QPoint &globalPos)
+void ThFGraph::ShowContextMenu(const QPoint &globalPos)
 {
     QMenu menu;
     QAction *actAuto  = menu.addAction("Auto scale (double click)");
@@ -750,13 +854,13 @@ void ThFGraph::showContextMenu(const QPoint &globalPos)
     QAction *chosen   = menu.exec(globalPos);
 
     if(chosen == actAuto){
-        autoScale();
+        AutoScale();
     } else if(chosen == actClip){
-        copyToClipboard();
+        CopyToClipboard();
     } else if(chosen == actCSV){
-        saveAsCSV();
+        SaveAsCSV();
     } else if(chosen == actPDF){
-        saveAsPDF();
+        SaveAsPDF();
     } else if(chosen == actRange){
         // Build axis-range dialog programmatically — no .ui file needed
         double cx0, cx1, cy0, cy1;

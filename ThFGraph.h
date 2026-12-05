@@ -57,8 +57,20 @@
  *   操作: 右クリック=メニュー(Auto scale / Copy / CSV / PDF / 軸範囲設定),
  *         ダブルクリック=オートスケール, 左ドラッグ=矩形ズーム。
  *
- *   注意: 波形に NaN/Inf（および対数軸での非正値）が含まれる場合、その点で折れ線を
- *         分割して描画する（不正点を線形補間で繋がない）。
+ *   CSV: [Photoionization S1.3.1] 右クリックの CSV 出力は、曲線ごとに 1 ファイルを書く
+ *         (非表示の曲線を含む)。既定名は "wave#.csv" で、ファイル名 (ディレクトリを除く) の
+ *         最後の '#' を 0 から始まる整数に置き換える。整数は SetWave の index の昇順に振る。
+ *         '#' が無ければ拡張子の直前 (拡張子が無ければ末尾) に整数を足す。
+ *         各ファイルは 1 行目から "x,y" の値 (書式 'g'、有効 12 桁) で、見出しと空行は無い。
+ *         inf と NaN は Qt の表記 (inf、-inf、nan) で書く。
+ *
+ * [ORIG] *   注意: 波形に NaN/Inf（および対数軸での非正値）が含まれる場合、その点で折れ線を
+ * [ORIG] *         分割して描画する（不正点を線形補間で繋がない）。
+ *   注意: [Photoionization S1.3.1] 波形に NaN（および対数軸での非正値）や非有限の x が
+ *         含まれる場合、その点で折れ線を分割して描画する（不正点を線形補間で繋がない）。
+ *         y が +inf の点は描画枠の上辺のすぐ外、-inf の点は下辺のすぐ外に置き、
+ *         隣の点から枠まで線を引く。対数軸の -inf は分割する。符号の違う inf が
+ *         隣り合う所は結ばない。オートスケールは非有限値を無視する (従来どおり)。
  * ============================================================================
  */
 
@@ -66,6 +78,7 @@
 #include <QEvent>
 #include <QColor>
 #include <QImage>
+#include <QString>   // [Photoionization S1.3.1] CsvPathForIndex、SaveWavesAsCsv
 #include <vector>
 #include <map>
 #include <string>
@@ -77,7 +90,7 @@ class QPoint;
 
 
 /*!
- * \brief TmFGraph の 1D 機能を独立実装したグラフクラス。
+ * \brief 1D 機能を独立実装したグラフクラス。
  *
  * SetView() で QGraphicsView を紐付けると各種インタラクションが有効になる。
  * SetWave() でデータをセットし UpdateAll() で描画を更新する。
@@ -135,6 +148,17 @@ public:
     //--- Render ---
     //グラフを再描画してビューを更新する。
     void UpdateAll();
+
+    //--- CSV export --- [Photoionization S1.3.1]
+    //pattern のファイル名部分 (最後の '/' または '\' より後) の最後の '#' を index (10進) に
+    //置き換えたパスを返す。'#' が無ければ、ファイル名部分の最後の '.' の直前
+    //('.' が無ければ末尾) に index を挿入する。ディレクトリ部分は変えない。
+    static QString CsvPathForIndex(const QString &pattern, int index);
+    //全波形 (非表示を含む) を、SetWave の index の昇順に 1 波形 1 ファイルで書き出す。
+    //i 番目 (0 から) の波形のファイル名は CsvPathForIndex(pattern, i) である。
+    //各行は "x,y" (QString::number の 'g'、有効 12 桁)。見出しと空行は書かない。
+    //開けない、または書けないファイルがあれば、そのパスを failedPath に入れて false を返す。
+    bool SaveWavesAsCsv(const QString &pattern, QString *failedPath = nullptr) const;
 
     //--- Event filter ---
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -195,16 +219,16 @@ private:
     static std::string fmtNum(double v);
 
     // ---- Interactive actions ----
-    void autoScale();
-    void copyToClipboard();
-    void saveAsCSV();
-    void saveAsPDF();
-    void updateRubberBand();
-    void clearRubberBand();
-    void applyDragZoom();
+    void AutoScale();
+    void CopyToClipboard();
+    void SaveAsCSV();
+    void SaveAsPDF();
+    void UpdateRubberBand();
+    void ClearRubberBand();
+    void ApplyDragZoom();
 
     //--- Context menu ---
-    void showContextMenu(const QPoint &globalPos);
+    void ShowContextMenu(const QPoint &globalPos);
 };
 
 #endif // TH_FGRAPH_H
