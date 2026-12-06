@@ -532,7 +532,7 @@ void ThFGraph::Draw1D(int W, int H)
     // [ORIG]     p.drawPolyline(pts);   // NaN/非正値も補間して接続（不正）。間引きなし。
     // [ORIG] }
     // [ORIG] // [MODIFIED 2026-06-17] (1) NaN/Inf・対数軸の非正値はセグメント境界として折れ線分割。
-    // [MODIFIED 2026-06-17] (1) NaN・対数軸の非正値・非有限の x はセグメント境界として折れ線分割。
+    // [Photoionization S1.3.1] (1) NaN・対数軸の非正値・非有限の x はセグメント境界として折れ線分割。
     //                       (2) 点数が描画幅の 4 倍超なら min/max エンベロープに間引き。
     // [Photoionization S1.3.1] (3) y の ±inf は枠のすぐ外 (+inf: top-1、-inf: bottom+1) に置き、
     //                       隣の点から枠まで線を引く。対数軸の -inf は (1) と同じく分割する。
@@ -666,8 +666,13 @@ void ThFGraph::SaveAsCSV()
     // [ORIG] }
     // [Photoionization S1.3.1] 曲線ごとに 1 ファイルを書く。ファイル名の規則は CsvPathForIndex、
     //   書式は SaveWavesAsCsv にある。ここではダイアログと上書きの確認だけを行う。
+    // [ORIG] const QString pattern = QFileDialog::getSaveFileName(
+    // [ORIG]     view_, "Save wave as CSV (# = wave number)", "wave#.csv", "CSV (*.csv)");
+    // [Photoionization S1.3.1] 選んだ名前のファイルを書くとは限らない (wave0.csv を選ぶと
+    //   wave00.csv、wave01.csv、… を書く) ので、ダイアログの上書きの確認を止め、下の 1 回にまとめる。
     const QString pattern = QFileDialog::getSaveFileName(
-        view_, "Save wave as CSV (# = wave number)", "wave#.csv", "CSV (*.csv)");
+        view_, "Save wave as CSV (# = wave number)", "wave#.csv", "CSV (*.csv)",
+        nullptr, QFileDialog::DontConfirmOverwrite);
     if(pattern.isEmpty() || waves_.empty()) return;
 
     //既存のファイルが 1 つでもあれば、まとめて 1 回だけ上書きを確かめる
