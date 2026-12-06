@@ -6,6 +6,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdio>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -67,17 +68,38 @@
  * =========================================================
  *  例外の規約
  * =========================================================
- * 次数が負のとき、および定義域外の x に対して invalid_argument を投げる。
+ * [ORIG] 次数が負のとき、および定義域外の x に対して invalid_argument を投げる。
+ * [ORIG]
+ * [ORIG] 真値が long double の表現範囲 (最大 1.19e4932) を超える場合は
+ * [ORIG] overflow_error を投げる。全関数がこの規約に従い、inf や NaN を
+ * [ORIG] 黙って返すことはしない。呼び出し元の遠くで NaN が伝播してから
+ * [ORIG] 破綻するより、発生した箇所で止める方が原因の特定が容易だからである。
+ * [ORIG]
+ * [ORIG] 発散しうるのは、原点で発散する y_l と Y_n 、それらの導関数、
+ * [ORIG] およびそれらを虚部に持つHankel関数である。
+ * [ORIG] J_n と j_l は実引数に対して絶対値が 1 を超えないため発散しない。
+ * [ORIG] ただし規約を一様に保つため、これらにも同じ検査を通している。
+ * 次数が負のとき、および x < 0 に対して invalid_argument を投げる。
+ * ただし sph_bessel_deriv は、x < 0 (-inf を含む) で x -> 0 の極限を返す。
  *
- * 真値が long double の表現範囲 (最大 1.19e4932) を超える場合は
- * overflow_error を投げる。全関数がこの規約に従い、inf や NaN を
- * 黙って返すことはしない。呼び出し元の遠くで NaN が伝播してから
- * 破綻するより、発生した箇所で止める方が原因の特定が容易だからである。
+ * x が NaN か +inf のときも invalid_argument を投げる。+inf での極限は 0 だが、
+ * 有限の x の公式では計算できない (sin(inf) が NaN になる) ため、
+ * NaN と同じく引数の誤りとして扱う。
+ *
+ * 発散点と、long double の表現範囲 (最大 1.19e4932) を超える値は、
+ * 符号付きの inf を返す。
+ *   - x = 0 では、Y_n、Y_{n+1/2}、y_l は全次数で -inf、y_l' は全次数で +inf を返す。
+ *   - x > 0 で真値が範囲を超えた次数から上は、同じ符号の inf を返す。
+ *   - Hankel関数は、これらを虚部に持つので、虚部が inf になる。
+ * 範囲より小さい値は IEEE の段階的アンダーフローに従い、最後は 0 になる。
+ *
+ * 計算の途中で NaN が生じた場合は runtime_error を投げる。
+ * NaN を返すと呼び出し元の遠くで初めて破綻し、原因の特定が難しくなるため、
+ * 発生した次数と引数を添えて知らせる。
  *
  * 発散しうるのは、原点で発散する y_l と Y_n 、それらの導関数、
  * およびそれらを虚部に持つHankel関数である。
  * J_n と j_l は実引数に対して絶対値が 1 を超えないため発散しない。
- * ただし規約を一様に保つため、これらにも同じ検査を通している。
  *
  * =========================================================
  *  下降漸化式を通る場合の精度
@@ -126,6 +148,7 @@ public:
     static void bessel(int nmax, long double x, std::vector<long double> &out)
     {
         if(nmax<0) throw std::invalid_argument("ThBessel::bessel: nmax < 0");
+        _check_arg("bessel", x);
         if(x<0.0L) throw std::invalid_argument("ThBessel::bessel: x < 0");
         out.assign(nmax+1, 0.0L);
         if(x==0.0L) { out[0] = 1.0L; return; }  //J_0(0)=1、それ以外は0
@@ -157,7 +180,7 @@ public:
                 }
             }
         }
-        _check_finite("bessel", "n", x, out);
+        _check_no_nan("bessel", "n", x, out);
     }
 
     // =========================================================
@@ -170,18 +193,28 @@ public:
      * Y_n は3項漸化式の dominant solution であるため、上昇漸化式が全域で安定である。
      * 下降漸化式は使わない。
      *
+     * [ORIG] 小さい x では Y_1(x) ~ -2/(pi x) と急増する。真値が long double の
+     * [ORIG] 表現範囲を超えると overflow_error を投げる。x = 1e-100 では n = 49 、
+     * [ORIG] x = 1e-300 では n = 17 で範囲を超える。
      * 小さい x では Y_1(x) ~ -2/(pi x) と急増する。真値が long double の
-     * 表現範囲を超えると overflow_error を投げる。x = 1e-100 では n = 49 、
-     * x = 1e-300 では n = 17 で範囲を超える。
+     * 表現範囲を超えた次数から上は -inf を返す。x = 1e-100 では n = 49 、
+     * x = 1e-300 では n = 17 で範囲を超える。x = 0 では全次数 -inf を返す。
      *
      * \param nmax: 最大次数 (nmax >= 0)
-     * \param x:    argument (x > 0)
+     * [ORIG] \param x:    argument (x > 0)
+     * \param x:    argument (x >= 0)
      * \param out:  [out] nmax+1 要素に resize され out[n] = Y_n(x) が入る
      */
     static void neumann(int nmax, long double x, std::vector<long double> &out)
     {
         if(nmax<0) throw std::invalid_argument("ThBessel::neumann: nmax < 0");
-        if(x<=0.0L) throw std::invalid_argument("ThBessel::neumann: x <= 0");
+        _check_arg("neumann", x);
+// [ORIG]         if(x<=0.0L) throw std::invalid_argument("ThBessel::neumann: x <= 0");
+        if(x<0.0L) throw std::invalid_argument("ThBessel::neumann: x < 0");
+        if(x==0.0L){  //原点で全次数が -inf に発散する
+            out.assign(nmax+1, -std::numeric_limits<long double>::infinity());
+            return;
+        }
         out.assign(nmax+1, 0.0L);
 
         long double Y_0, Y_1;
@@ -198,13 +231,15 @@ public:
             //raising relation: Y_{n+1} = (2n/x) * Y_{n} - Y_{n-1}
             long double Yp = Y_0, Yc = Y_1;
             for(int n=2; n<=nmax; ++n){
-                const long double Y_l = (2.0L*(long double)(n-1)/x) * Yc - Yp;
+// [ORIG]                 const long double Y_l = (2.0L*(long double)(n-1)/x) * Yc - Yp;
+                //前の要素が inf なら、それを引き継ぐ (-inf - (-inf) の NaN を防ぐ)
+                const long double Y_l = std::isinf(Yc) ? Yc : (2.0L*(long double)(n-1)/x) * Yc - Yp;
                 out[n] = Y_l;
                 Yp = Yc;
                 Yc = Y_l;
             }
         }
-        _check_finite("neumann", "n", x, out);
+        _check_no_nan("neumann", "n", x, out);
     }
 
     // =========================================================
@@ -213,6 +248,10 @@ public:
 
     /*!
      * \brief out[n] = J_{n+1/2}(x) = sqrt(2x/pi) * j_n(x), n = 0..nmax
+     *
+     * 既知の限界: j_n を経由するため、x > pi/2 (sqrt(2x/pi) > 1) では j_n が先に
+     * アンダーフローし、真値より最大 sqrt(2x/pi) 倍早く 0 になる。
+     *
      * \param nmax: 最大次数 (nmax >= 0)
      * \param x:    argument (x >= 0)
      * \param out:  [out] nmax+1 要素
@@ -222,6 +261,7 @@ public:
         if(nmax<0){
             throw std::invalid_argument("ThBessel::bessel_half_int: nmax < 0");
         }
+        _check_arg("bessel_half_int", x);
         if(x<0.0L){
             throw std::invalid_argument("ThBessel::bessel_half_int: x < 0");
         }
@@ -233,7 +273,7 @@ public:
             const long double f  = std::sqrt(2.0L*x/pi);
             for(int i=0; i<(int)out.size(); ++i) out[i] *= f;
         }
-        _check_finite("bessel_half_int", "n", x, out);
+        _check_no_nan("bessel_half_int", "n", x, out);
     }
 
     // =========================================================
@@ -242,19 +282,54 @@ public:
 
     /*!
      * \brief out[n] = Y_{n+1/2}(x) = sqrt(2x/pi) * y_n(x), n = 0..nmax
+     *
+     * x = 0 では全次数 -inf を返す。
+     *
+     * x < pi/2 では sqrt(2x/pi) < 1 なので、y_n が long double の範囲を超えても
+     * Y_{n+1/2} は表せることがある。y_n が inf になった要素だけを、閉形式
+     *   Y_{1/2}(x) = -sqrt(2/(pi x)) cos x
+     *   Y_{3/2}(x) = -sqrt(2/(pi x)) (cos x / x + sin x)
+     * と上昇漸化式 Y_{l+1/2} = (2l-1)/x Y_{l-1/2} - Y_{l-3/2} で計算し直す。
+     * それでも範囲を超えた次数から上は -inf を返す。
+     *
      * \param nmax: 最大次数 (nmax >= 0)
-     * \param x:    argument (x > 0)
+     * [ORIG] \param x:    argument (x > 0)
+     * \param x:    argument (x >= 0)
      * \param out:  [out] nmax+1 要素
      */
     static void neumann_half_int(int nmax, long double x, std::vector<long double> &out)
     {
         if(nmax<0) throw std::invalid_argument("ThBessel::neumann_half_int: nmax < 0");
-        if(x<=0.0L) throw std::invalid_argument("ThBessel::neumann_half_int: x <= 0");
+        _check_arg("neumann_half_int", x);
+// [ORIG]         if(x<=0.0L) throw std::invalid_argument("ThBessel::neumann_half_int: x <= 0");
+        if(x<0.0L) throw std::invalid_argument("ThBessel::neumann_half_int: x < 0");
+        if(x==0.0L){  //原点で全次数が -inf に発散する
+            out.assign(nmax+1, -std::numeric_limits<long double>::infinity());
+            return;
+        }
         sph_neumann(nmax, x, out);
         const long double pi = std::acos(-1.0L);
         const long double f  = std::sqrt(2.0L*x/pi);
         for(int i=0; i<(int)out.size(); ++i) out[i] *= f;
-        _check_finite("neumann_half_int", "n", x, out);
+        //y_n が inf になった要素を計算し直す。inf は高次へ引き継がれるので、
+        //inf があれば最高次の要素は inf である。
+        if(std::isinf(out[nmax])){
+            //sqrt(2/(pi x)) は、2/(pi x) が範囲を超える非正規化数の x でも表せるよう
+            //sqrt(2/pi)/sqrt(x) の順で計算する
+            const long double g = std::sqrt(2.0L/pi)/std::sqrt(x);
+            long double zp = -g*std::cos(x);                  //Y_{1/2}
+            long double zc = -g*(std::cos(x)/x + std::sin(x)); //Y_{3/2}
+            if(std::isinf(out[0])) out[0] = zp;
+            if(nmax>=1 && std::isinf(out[1])) out[1] = zc;
+            for(int l=2; l<=nmax; ++l){
+                //前の要素が inf なら、それを引き継ぐ (-inf - (-inf) の NaN を防ぐ)
+                const long double zl = std::isinf(zc) ? zc : ((2.0L*(long double)l-1.0L)/x)*zc - zp;
+                if(std::isinf(out[l])) out[l] = zl;
+                zp = zc;
+                zc = zl;
+            }
+        }
+        _check_no_nan("neumann_half_int", "n", x, out);
     }
 
     // =========================================================
@@ -264,11 +339,14 @@ public:
     /*!
      * \brief out[n] = H_n^{(1)}(x) = J_n(x) + i Y_n(x), n = 0..nmax
      *
-     * 外向き円筒波を表す。Y_n が原点で発散するため x > 0 が必要。
-     * 虚部の Y_n が long double の表現範囲を超える場合は overflow_error を投げる。
+     * [ORIG] 外向き円筒波を表す。Y_n が原点で発散するため x > 0 が必要。
+     * [ORIG] 虚部の Y_n が long double の表現範囲を超える場合は overflow_error を投げる。
+     * 外向き円筒波を表す。x = 0 と、Y_n が long double の表現範囲を超える次数では、
+     * 虚部が -inf になる (neumann の規約に従う)。
      */
     static void hankel1(int nmax, long double x, std::vector<std::complex<long double> > &out)
     {
+        _check_arg("hankel1", x);
         _hankel_impl("hankel1", nmax, x, +1.0L, out);
     }
 
@@ -279,6 +357,7 @@ public:
      */
     static void hankel2(int nmax, long double x, std::vector<std::complex<long double> > &out)
     {
+        _check_arg("hankel2", x);
         _hankel_impl("hankel2", nmax, x, -1.0L, out);
     }
 
@@ -318,6 +397,7 @@ public:
     static void sph_bessel(int lmax, long double x, std::vector<long double> &out)
     {
         if(lmax<0) throw std::invalid_argument("ThBessel::sph_bessel: lmax < 0");
+        _check_arg("sph_bessel", x);
         if(x<0.0L) throw std::invalid_argument("ThBessel::sph_bessel: x < 0");
         out.assign(lmax+1, 0.0L);
         if(x<small_x_threshold){
@@ -339,7 +419,7 @@ public:
                 }
             }
         }
-        _check_finite("sph_bessel", "l", x, out);
+        _check_no_nan("sph_bessel", "l", x, out);
     }
 
     // =========================================================
@@ -352,16 +432,25 @@ public:
      * y_l は dominant solution であるため上昇漸化式が全域で安定である。
      *
      * 小さい x では y_l(x) ~ -(2l-1)!! / x^{l+1} と急増する。
-     * 真値が long double の表現範囲を超えると overflow_error を投げる。
+     * [ORIG] 真値が long double の表現範囲を超えると overflow_error を投げる。
+     * 真値が long double の表現範囲を超えた次数から上は -inf を返す。
+     * x = 0 では全次数 -inf を返す。
      *
      * \param lmax: 最大次数 (lmax >= 0)
-     * \param x:     argument (x > 0)
+     * [ORIG] \param x:     argument (x > 0)
+     * \param x:    argument (x >= 0)
      * \param out:  [out] lmax+1 要素
      */
     static void sph_neumann(int lmax, long double x, std::vector<long double> &out)
     {
         if(lmax<0) throw std::invalid_argument("ThBessel::sph_neumann: lmax < 0");
-        if(x<=0.0L) throw std::invalid_argument("ThBessel::sph_neumann: x <= 0");
+        _check_arg("sph_neumann", x);
+// [ORIG]         if(x<=0.0L) throw std::invalid_argument("ThBessel::sph_neumann: x <= 0");
+        if(x<0.0L) throw std::invalid_argument("ThBessel::sph_neumann: x < 0");
+        if(x==0.0L){  //原点で全次数が -inf に発散する
+            out.assign(lmax+1, -std::numeric_limits<long double>::infinity());
+            return;
+        }
         out.assign(lmax+1, 0.0L);
         long double y_0 = -std::cos(x) / x;
         out[0] = y_0;
@@ -370,13 +459,15 @@ public:
             out[1] = y_1;
             //raising relation
             for(int l=2; l<=lmax; ++l){
-                const long double y_l = (2.0L*(long double)l-1.0L) / x*y_1 - y_0;
+// [ORIG]                 const long double y_l = (2.0L*(long double)l-1.0L) / x*y_1 - y_0;
+                //前の要素が inf なら、それを引き継ぐ (-inf - (-inf) の NaN を防ぐ)
+                const long double y_l = std::isinf(y_1) ? y_1 : (2.0L*(long double)l-1.0L) / x*y_1 - y_0;
                 out[l] = y_l;
                 y_0 = y_1;
                 y_1 = y_l;
             }
         }
-        _check_finite("sph_neumann", "l", x, out);
+        _check_no_nan("sph_neumann", "l", x, out);
     }
 
     // =========================================================
@@ -393,13 +484,21 @@ public:
      * 求める場合に生じる規格化の不整合がない。
      *
      * j_l は原点で正則なので x -> 0 の極限値を返せる。
+     * [ORIG] 球Neumann側 (sph_neumann_deriv) は y_l が原点で発散するため
+     * [ORIG] 同じ扱いができず、例外を投げる。この非対称性は関数の性質の差に由来する。
      * 球Neumann側 (sph_neumann_deriv) は y_l が原点で発散するため
-     * 同じ扱いができず、例外を投げる。この非対称性は関数の性質の差に由来する。
+     * 同じ扱いができず、+inf を返す。この非対称性は関数の性質の差に由来する。
      *
+     * [ORIG] j_l 自身は絶対値が 1 を超えないが、漸化式の係数 (l+1)/x は
+     * [ORIG] 極小の x で発散しうる。x = 1e-4930 では l = 118 でこの係数が
+     * [ORIG] long double の範囲を超え、j_l = 0 との積が NaN になる。
+     * [ORIG] このため他の関数と同じ overflow_error 検査を通している。
      * j_l 自身は絶対値が 1 を超えないが、漸化式の係数 (l+1)/x は
      * 極小の x で発散しうる。x = 1e-4930 では l = 118 でこの係数が
-     * long double の範囲を超え、j_l = 0 との積が NaN になる。
-     * このため他の関数と同じ overflow_error 検査を通している。
+     * long double の範囲を超える。係数が inf になる次数では、
+     * j_l(x) ~ x^l / (2l+1)!! による主要項 j_l'(x) ~ l/(2l+1) j_{l-1}(x) を返す。
+     * 係数が inf になるのは x < (l+1)/LDBL_MAX の場合で、そこでの主要項の
+     * 相対誤差は O(x^2) である。
      *
      * 返すのは引数微分である。r 微分が必要なら k を掛けること。
      *
@@ -412,6 +511,7 @@ public:
         if(lmax<0){
             throw std::invalid_argument("ThBessel::sph_bessel_deriv: lmax < 0");
         }
+        _check_arg("sph_bessel_deriv", x);
         if(x<=0.0L){
             //x->0 の極限: j_0'(0) = 0,  j_1'(0) = 1/3,  j_l'(0) = 0 (l >= 2)
             out.assign(lmax+1, 0.0L);
@@ -421,10 +521,16 @@ public:
             sph_bessel((lmax>=1) ? lmax : 1, x, j);
             out.assign(lmax+1, 0.0L);
             out[0] = -j[1];
-            for(int l=1; l<=lmax; ++l)
-                out[l] = j[l-1] - (long double)(l+1)/x*j[l];
+// [ORIG]             for(int l=1; l<=lmax; ++l)
+// [ORIG]                 out[l] = j[l-1] - (long double)(l+1)/x*j[l];
+            for(int l=1; l<=lmax; ++l){
+                const long double c = (long double)(l+1)/x;
+                //係数が inf のときは主要項を返す (inf と j_l の積の NaN や inf を防ぐ)
+                if(std::isinf(c)) out[l] = (long double)l/(long double)(2*l+1)*j[l-1];
+                else              out[l] = j[l-1] - c*j[l];
+            }
         }
-        _check_finite("sph_bessel_deriv", "l", x, out);
+        _check_no_nan("sph_bessel_deriv", "l", x, out);
     }
 
     // =========================================================
@@ -437,8 +543,10 @@ public:
      * 漸化式: y_0'(x) = -y_1(x),  y_l'(x) = y_{l-1}(x) - (l+1)/x * y_l(x)
      * 球Bessel関数と同じ形である。
      *
-     * y_l は原点で発散するため x <= 0 は受け付けない。
-     * sph_neumann と規約を揃えて invalid_argument を投げる。
+     * [ORIG] y_l は原点で発散するため x <= 0 は受け付けない。
+     * [ORIG] sph_neumann と規約を揃えて invalid_argument を投げる。
+     * y_l は原点で発散するため、x = 0 では全次数 +inf を返す。
+     * x < 0 には、sph_neumann と規約を揃えて invalid_argument を投げる。
      *
      * 小さい x では y_l(x) ~ -(2l-1)!! / x^{l+1},
      * y_l'(x) ~ (l+1)(2l-1)!! / x^{l+2} と急増する。
@@ -446,13 +554,16 @@ public:
      * 問題になるのは精度ではなくオーバーフローのみである。
      * long double の上限 1.19e4932 に対し l = 4 の導関数が発散するのは
      * x < 1e-822 程度であり、通常の利用では到達しない。
-     * 以下の isfinite 検査は、大きな l と極小 x の誤用に対する保険であり、
-     * inf や NaN を黙って返して呼び出し元の遠くで破綻させないためのものである。
+     * [ORIG] 以下の isfinite 検査は、大きな l と極小 x の誤用に対する保険であり、
+     * [ORIG] inf や NaN を黙って返して呼び出し元の遠くで破綻させないためのものである。
+     * 真値が範囲を超えた次数から上は +inf を返す。y_l が -inf の要素は、
+     * y_l' = -y_l (+inf) とする (y_{l-1} も -inf のときの -inf - (-inf) の NaN を防ぐ)。
      *
      * 返すのは引数微分である。r 微分が必要なら k を掛けること。
      *
      * \param lmax: 最大次数 (lmax >= 0)
-     * \param x:    argument (x > 0)
+     * [ORIG] \param x:    argument (x > 0)
+     * \param x:    argument (x >= 0)
      * \param out:  [out] lmax+1 要素
      */
     static void sph_neumann_deriv(int lmax, long double x, std::vector<long double> &out)
@@ -460,16 +571,26 @@ public:
         if(lmax<0){
             throw std::invalid_argument("ThBessel::sph_neumann_deriv: lmax < 0");
         }
-        if(x<=0.0L){
-            throw std::invalid_argument("ThBessel::sph_neumann_deriv: x <= 0");
+        _check_arg("sph_neumann_deriv", x);
+// [ORIG]         if(x<=0.0L){
+// [ORIG]             throw std::invalid_argument("ThBessel::sph_neumann_deriv: x <= 0");
+// [ORIG]         }
+        if(x<0.0L){
+            throw std::invalid_argument("ThBessel::sph_neumann_deriv: x < 0");
+        }
+        if(x==0.0L){  //原点で全次数が +inf に発散する
+            out.assign(lmax+1, std::numeric_limits<long double>::infinity());
+            return;
         }
         std::vector<long double> y;
         sph_neumann(((lmax>=1) ? lmax : 1), x, y);
         out.assign(lmax+1, 0.0L);
         out[0] = -y[1];
+// [ORIG]         for(int l=1; l<=lmax; ++l)
+// [ORIG]             out[l] = y[l-1] - (long double)(l+1)/x*y[l];
         for(int l=1; l<=lmax; ++l)
-            out[l] = y[l-1] - (long double)(l+1)/x*y[l];
-        _check_finite("sph_neumann_deriv", "l", x, out);
+            out[l] = std::isinf(y[l]) ? -y[l] : y[l-1] - (long double)(l+1)/x*y[l];
+        _check_no_nan("sph_neumann_deriv", "l", x, out);
     }
 
     // =========================================================
@@ -489,6 +610,7 @@ public:
      */
     static void sph_hankel1(int lmax, long double x, std::vector<std::complex<long double> > &out)
     {
+        _check_arg("sph_hankel1", x);
         _sph_hankel_impl("sph_hankel1", lmax, x, +1.0L, false, out);
     }
 
@@ -499,6 +621,7 @@ public:
      */
     static void sph_hankel2(int lmax, long double x, std::vector<std::complex<long double> > &out)
     {
+        _check_arg("sph_hankel2", x);
         _sph_hankel_impl("sph_hankel2", lmax, x, -1.0L, false, out);
     }
 
@@ -509,6 +632,7 @@ public:
      */
     static void sph_hankel1_deriv(int lmax, long double x, std::vector<std::complex<long double> > &out)
     {
+        _check_arg("sph_hankel1_deriv", x);
         _sph_hankel_impl("sph_hankel1_deriv", lmax, x, +1.0L, true, out);
     }
 
@@ -519,6 +643,7 @@ public:
      */
     static void sph_hankel2_deriv(int lmax, long double x, std::vector<std::complex<long double> > &out)
     {
+        _check_arg("sph_hankel2_deriv", x);
         _sph_hankel_impl("sph_hankel2_deriv", lmax, x, -1.0L, true, out);
     }
 
@@ -549,35 +674,80 @@ private:
     }
 
     // =========================================================
-    // 非有限値の検査
+    // 引数と出力の検査
     // =========================================================
 
     /*!
-     * \brief out に非有限値が含まれていれば overflow_error を投げる。
+     * \brief x が NaN か +inf なら invalid_argument を投げる。
      *
-     * 真値が long double の表現範囲を超えた場合、値を返す手段がない。
-     * inf や NaN を返すと呼び出し元の遠くで初めて破綻し、原因の特定が
-     * 難しくなるため、発生した次数と引数を添えて例外で知らせる。
+     * -inf は各関数の x < 0 の検査で扱う。
+     *
+     * \param fn:  関数名 (メッセージ用)
+     */
+    static void _check_arg(const char *fn, long double x)
+    {
+        if(std::isnan(x) || (std::isinf(x) && x>0.0L)){
+            throw std::invalid_argument(std::string("ThBessel::")+fn+": x is NaN or +inf");
+        }
+    }
+
+// [ORIG]     /*!
+// [ORIG]      * \brief out に非有限値が含まれていれば overflow_error を投げる。
+// [ORIG]      *
+// [ORIG]      * 真値が long double の表現範囲を超えた場合、値を返す手段がない。
+// [ORIG]      * inf や NaN を返すと呼び出し元の遠くで初めて破綻し、原因の特定が
+// [ORIG]      * 難しくなるため、発生した次数と引数を添えて例外で知らせる。
+// [ORIG]      *
+// [ORIG]      * \param fn:  関数名 (メッセージ用)
+// [ORIG]      * \param idx: 次数の記号 "n" または "l" (メッセージ用)
+// [ORIG]      */
+// [ORIG]     static void _check_finite(const char *fn, const char *idx, long double x, const std::vector<long double> &out)
+// [ORIG]     {
+// [ORIG]         for(std::size_t i=0; i<out.size(); ++i){
+// [ORIG]             if(!std::isfinite(out[i])){
+// [ORIG]                 throw std::overflow_error(
+// [ORIG]                     std::string("ThBessel::")+fn+": overflow at "+idx+"="+std::to_string(i)+", x="+_fmt_exp(x));
+// [ORIG]             }
+// [ORIG]         }
+// [ORIG]     }
+// [ORIG]
+// [ORIG]     static void _check_finite(const char *fn, const char *idx, long double x, const std::vector<std::complex<long double> > &out)
+// [ORIG]     {
+// [ORIG]         for(std::size_t i=0; i<out.size(); ++i){
+// [ORIG]             if(!std::isfinite(out[i].real()) || !std::isfinite(out[i].imag())){
+// [ORIG]                 throw std::overflow_error(
+// [ORIG]                     std::string("ThBessel::")+fn+": overflow at "+idx+"="+std::to_string(i)+", x="+_fmt_exp(x));
+// [ORIG]             }
+// [ORIG]         }
+// [ORIG]     }
+
+    /*!
+     * \brief out に NaN が含まれていれば runtime_error を投げる。
+     *
+     * 発散点の ±inf と、範囲を超えた値の符号付きの inf は、値として返す
+     * (クラスの説明の例外の規約を参照)。NaN は値が定まらなかったことを表す。
+     * NaN を返すと呼び出し元の遠くで初めて破綻し、原因の特定が難しくなるため、
+     * 発生した次数と引数を添えて例外で知らせる。
      *
      * \param fn:  関数名 (メッセージ用)
      * \param idx: 次数の記号 "n" または "l" (メッセージ用)
      */
-    static void _check_finite(const char *fn, const char *idx, long double x, const std::vector<long double> &out)
+    static void _check_no_nan(const char *fn, const char *idx, long double x, const std::vector<long double> &out)
     {
-        for(std::size_t i=0; i<out.size(); ++i){
-            if(!std::isfinite(out[i])){
-                throw std::overflow_error(
-                    std::string("ThBessel::")+fn+": overflow at "+idx+"="+std::to_string(i)+", x="+_fmt_exp(x));
+        for(int i=0; i<(int)out.size(); ++i){
+            if(std::isnan(out[i])){
+                throw std::runtime_error(
+                    std::string("ThBessel::")+fn+": NaN at "+idx+"="+std::to_string(i)+", x="+_fmt_exp(x));
             }
         }
     }
 
-    static void _check_finite(const char *fn, const char *idx, long double x, const std::vector<std::complex<long double> > &out)
+    static void _check_no_nan(const char *fn, const char *idx, long double x, const std::vector<std::complex<long double> > &out)
     {
-        for(std::size_t i=0; i<out.size(); ++i){
-            if(!std::isfinite(out[i].real()) || !std::isfinite(out[i].imag())){
-                throw std::overflow_error(
-                    std::string("ThBessel::")+fn+": overflow at "+idx+"="+std::to_string(i)+", x="+_fmt_exp(x));
+        for(int i=0; i<(int)out.size(); ++i){
+            if(std::isnan(out[i].real()) || std::isnan(out[i].imag())){
+                throw std::runtime_error(
+                    std::string("ThBessel::")+fn+": NaN at "+idx+"="+std::to_string(i)+", x="+_fmt_exp(x));
             }
         }
     }
@@ -599,7 +769,7 @@ private:
         out.assign(nmax+1, std::complex<long double>(0.0L, 0.0L));
         for(int i=0; i<(int)out.size(); ++i)
             out[i] = std::complex<long double>(J[i], sign*Y[i]);
-        _check_finite(fn, "n", x, out);
+        _check_no_nan(fn, "n", x, out);
     }
 
     static void _sph_hankel_impl(
@@ -616,7 +786,7 @@ private:
         out.assign(lmax+1, std::complex<long double>(0.0L, 0.0L));
         for(int i=0; i<(int)out.size(); ++i)
             out[i] = std::complex<long double>(j[i], sign*y[i]);
-        _check_finite(fn, "l", x, out);
+        _check_no_nan(fn, "l", x, out);
     }
 
     // =========================================================
@@ -856,7 +1026,13 @@ private:
             corr += term*(Hk + Hkp1);
             if(std::fabs(term)<1.0e-22L) break;
         }
-        long double ret = (2.0L/pi)*(J1*(std::log(xh)+euler_mascheroni_cnst) - 1.0L/x) - corr/pi;
+// [ORIG]         long double ret = (2.0L/pi)*(J1*(std::log(xh)+euler_mascheroni_cnst) - 1.0L/x) - corr/pi;
+        //1/x が inf になる x < 1/LDBL_MAX (8.4e-4933) でも、主要項 -2/(pi x) は
+        //x > 2/(pi LDBL_MAX) (5.4e-4933) なら表せる。1/x が inf のときは主要項を返す
+        //(残りの項は 1e-4928 程度で、主要項に比べて無視できる)。
+        const long double inv_x = 1.0L/x;
+        if(std::isinf(inv_x)) return -(2.0L/pi)/x;
+        long double ret = (2.0L/pi)*(J1*(std::log(xh)+euler_mascheroni_cnst) - inv_x) - corr/pi;
         return ret;
     }
 
