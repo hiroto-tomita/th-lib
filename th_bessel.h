@@ -270,7 +270,11 @@ public:
         }else{
             sph_bessel(nmax, x, out);
             const long double pi = std::acos(-1.0L);
-            const long double f  = std::sqrt(2.0L*x/pi);
+// [ORIG]             const long double f  = std::sqrt(2.0L*x/pi);
+            long double f  = std::sqrt(2.0L*x/pi);
+            //2x が long double の範囲を超える x > LDBL_MAX/2 では f が inf になるので、
+            //sqrt(2/pi)*sqrt(x) の順で計算し直す (それ以外の x の値は変えない)
+            if(std::isinf(f)) f = std::sqrt(2.0L/pi)*std::sqrt(x);
             for(int i=0; i<(int)out.size(); ++i) out[i] *= f;
         }
         _check_no_nan("bessel_half_int", "n", x, out);
@@ -674,6 +678,7 @@ private:
     }
 
     // =========================================================
+// [ORIG]     // 非有限値の検査
     // 引数と出力の検査
     // =========================================================
 
@@ -999,7 +1004,12 @@ private:
             corr -= Hk*term;
             if(std::fabs(term) < 1.0e-22L) break;
         }
-        return (2.0L/pi)*(J0*(std::log(0.5L*x) + euler_mascheroni_cnst) + corr);
+// [ORIG]         return (2.0L/pi)*(J0*(std::log(0.5L*x) + euler_mascheroni_cnst) + corr);
+        //x が最小の非正規化数のときは 0.5L*x が 0 に丸まり、log が -inf になる。
+        //そのときだけ log(x) - log(2) を使う (それ以外の x の値は変えない)
+        const long double xh = 0.5L*x;
+        const long double lg = (xh==0.0L) ? std::log(x) - std::log(2.0L) : std::log(xh);
+        return (2.0L/pi)*(J0*(lg + euler_mascheroni_cnst) + corr);
     }
 
     // 導出: DLMF 10.8.2 より
