@@ -11,7 +11,7 @@
  * @brief 水素様原子の動径波動関数および動径行列要素の計算
  *
  * th_Laguerre.h (ThLaguerre::AssocLaguerre) および
- * th_Bessel.h (ThBessel::sf_sph_bessel) を用いて以下を実装する:
+ * th_Bessel.h (ThBessel::sph_bessel) を用いて以下を実装する:
  *
  *   1. HydrogenBound   -- 水素様束縛状態動径波動関数 R_{nl}(r)
  *   2. SphericalBessel -- 球 Bessel 関数 j_l(x) のラッパー
@@ -53,7 +53,7 @@ public:
         long double r, long double Z_eff = 1.0L);
 
     /*!
-     * \brief 球 Bessel 関数 j_l(x) を計算する（ThBessel::sf_sph_bessel のラッパー）。
+     * \brief 球 Bessel 関数 j_l(x) を計算する（ThBessel::sph_bessel のラッパー）。
      *
      * \param l 次数 (l >= 0)
      * \param x 引数 (x >= 0)
@@ -126,7 +126,7 @@ inline long double ThRadialWaveFunc::SphericalBessel(int l, long double x)
     // [2026-08-05] th_bessel.h の全次数一括インターフェイスへ移行。
     // [ORIG] return ThBessel::sf_sph_bessel(l, x);
     std::vector<long double> t;
-    ThBessel::sf_sph_bessel(l, x, t);
+    ThBessel::sph_bessel(l, x, t);
     return t[(std::size_t)l];
 }
 
@@ -151,7 +151,7 @@ inline long double ThRadialWaveFunc::RadialMatrixElement(
     // [ORIG] };
     auto integrand = [&](long double r) -> long double {
         if(r == 0.0L) return 0.0L;
-        ThBessel::sf_sph_bessel(lp, k * r, jt);
+        ThBessel::sph_bessel(lp, k * r, jt);
         return jt[(std::size_t)lp]
                * r
                * HydrogenBound(n, l, r, Z_eff)

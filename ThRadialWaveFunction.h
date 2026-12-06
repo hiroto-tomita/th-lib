@@ -18,8 +18,8 @@
  *
  *   ThRadialBoundState::Solve          束縛状態の Numerov 法
  *   ThPhaseShift::ComputePhaseShiftAtL 連続状態の RK4 と delta_l
- *   ThBessel::sf_sph_bessel            球外解の j_l
- *   ThBessel::sf_sph_neumann           球外解の y_l
+ *   ThBessel::sph_bessel               球外解の j_l
+ *   ThBessel::sph_neumann              球外解の y_l
  *   ThXalphaPotential::Solve           Xα自己無撞着場
  *   ThAtomicPotential                  P = r V の3次スプライン
  *
@@ -659,8 +659,8 @@ inline ContinuumResult SolveContinuum(const Params &p, const ThAtomicPotential &
         if(i == 0)            r = p.mt_bohr;
         else if(i + 1 == no)  r = p.rmax_bohr;
         else r = p.mt_bohr + (p.rmax_bohr - p.mt_bohr) * (long double)i / (long double)p.steps_outside;
-        ThBessel::sf_sph_bessel(l, k * r, jb);
-        ThBessel::sf_sph_neumann(l, k * r, yb);
+        ThBessel::sph_bessel(l, k * r, jb);
+        ThBessel::sph_neumann(l, k * r, yb);
         const long double R = cd * jb[(std::size_t)l] - sd * yb[(std::size_t)l];
         out.R_outside.r_bohr[s] = r;  out.R_outside.y[s] = R;
         out.u_outside.r_bohr[s] = r;  out.u_outside.y[s] = r * R;
@@ -696,7 +696,7 @@ inline ContinuumResult SolveContinuum(const Params &p, const ThAtomicPotential &
     for(int i = 0; i < nw; ++i){
         const std::size_t s = (std::size_t)i;
         const long double r = grid[s];
-        ThBessel::sf_sph_bessel(l, k * r, jb);
+        ThBessel::sph_bessel(l, k * r, jb);
         out.free_wave.y[s] = r * jb[(std::size_t)l];
     }
     return out;

@@ -33,7 +33,7 @@
  * すべての関数は void を返し、結果は第3引数の参照で受け取る。
  *
  *     std::vector<long double> j;
- *     ThBessel::sf_sph_bessel(lmax, x, j);   // j[0] .. j[lmax] が埋まる
+ *     ThBessel::sph_bessel(lmax, x, j);   // j[0] .. j[lmax] が埋まる
  *
  * out は呼び出し側で用意し、関数が lmax+1 要素へ resize する。
  * 同じ x で次数を走査する用途では、これらの関数はいずれも
@@ -123,11 +123,11 @@ public:
      * \param x:    argument (x >= 0)
      * \param out:  [out] nmax+1 要素に resize され out[n] = J_n(x) が入る
      */
-    static void sf_bessel(int nmax, long double x, std::vector<long double> &out)
+    static void bessel(int nmax, long double x, std::vector<long double> &out)
     {
-        if(nmax<0) throw std::invalid_argument("ThBessel::sf_bessel: nmax < 0");
-        if(x<0.0L) throw std::invalid_argument("ThBessel::sf_bessel: x < 0");
-        out.assign((std::size_t)nmax+1, 0.0L);
+        if(nmax<0) throw std::invalid_argument("ThBessel::bessel: nmax < 0");
+        if(x<0.0L) throw std::invalid_argument("ThBessel::bessel: x < 0");
+        out.assign(nmax+1, 0.0L);
         if(x==0.0L) { out[0] = 1.0L; return; }  //J_0(0)=1、それ以外は0
         long double J_0, J_1;
         if(x < bessel_series_limit){
@@ -142,7 +142,7 @@ public:
             out[1] = J_1;
             if(nmax>=2){
                 if(x < bessel_small_x_threshold){
-                    for(int n=2; n<=nmax; ++n) out[(std::size_t)n] = _bessel_small_x(n,x);
+                    for(int n=2; n<=nmax; ++n) out[n] = _bessel_small_x(n,x);
                 }else if((long double)nmax >= x){
                     _bessel_downward_all(nmax, x, J_0, J_1, out);
                 }else{
@@ -150,14 +150,14 @@ public:
                     long double Jp = J_0, Jc = J_1;
                     for(int n=2; n<=nmax; ++n){
                         const long double J_l = (2.0L*(long double)(n-1)/x) * Jc - Jp;
-                        out[(std::size_t)n] = J_l;
+                        out[n] = J_l;
                         Jp = Jc;
                         Jc = J_l;
                     }
                 }
             }
         }
-        _check_finite("sf_bessel", "n", x, out);
+        _check_finite("bessel", "n", x, out);
     }
 
     // =========================================================
@@ -178,11 +178,11 @@ public:
      * \param x:    argument (x > 0)
      * \param out:  [out] nmax+1 要素に resize され out[n] = Y_n(x) が入る
      */
-    static void sf_neumann(int nmax, long double x, std::vector<long double> &out)
+    static void neumann(int nmax, long double x, std::vector<long double> &out)
     {
-        if(nmax<0) throw std::invalid_argument("ThBessel::sf_neumann: nmax < 0");
-        if(x<=0.0L) throw std::invalid_argument("ThBessel::sf_neumann: x <= 0");
-        out.assign((std::size_t)nmax + 1, 0.0L);
+        if(nmax<0) throw std::invalid_argument("ThBessel::neumann: nmax < 0");
+        if(x<=0.0L) throw std::invalid_argument("ThBessel::neumann: x <= 0");
+        out.assign(nmax+1, 0.0L);
 
         long double Y_0, Y_1;
         if(x < bessel_series_limit){
@@ -199,12 +199,12 @@ public:
             long double Yp = Y_0, Yc = Y_1;
             for(int n=2; n<=nmax; ++n){
                 const long double Y_l = (2.0L*(long double)(n-1)/x) * Yc - Yp;
-                out[(std::size_t)n] = Y_l;
+                out[n] = Y_l;
                 Yp = Yc;
                 Yc = Y_l;
             }
         }
-        _check_finite("sf_neumann", "n", x, out);
+        _check_finite("neumann", "n", x, out);
     }
 
     // =========================================================
@@ -217,23 +217,23 @@ public:
      * \param x:    argument (x >= 0)
      * \param out:  [out] nmax+1 要素
      */
-    static void sf_bessel_half_int(int nmax, long double x, std::vector<long double> &out)
+    static void bessel_half_int(int nmax, long double x, std::vector<long double> &out)
     {
         if(nmax<0){
-            throw std::invalid_argument("ThBessel::sf_bessel_half_int: nmax < 0");
+            throw std::invalid_argument("ThBessel::bessel_half_int: nmax < 0");
         }
         if(x<0.0L){
-            throw std::invalid_argument("ThBessel::sf_bessel_half_int: x < 0");
+            throw std::invalid_argument("ThBessel::bessel_half_int: x < 0");
         }
         if(x==0.0L){
             out.assign((std::size_t)nmax + 1, 0.0L);
         }else{
-            sf_sph_bessel(nmax, x, out);
+            sph_bessel(nmax, x, out);
             const long double pi = std::acos(-1.0L);
             const long double f  = std::sqrt(2.0L*x/pi);
-            for(std::size_t i=0; i<out.size(); ++i) out[i] *= f;
+            for(int i=0; i<(int)out.size(); ++i) out[i] *= f;
         }
-        _check_finite("sf_bessel_half_int", "n", x, out);
+        _check_finite("bessel_half_int", "n", x, out);
     }
 
     // =========================================================
@@ -246,15 +246,15 @@ public:
      * \param x:    argument (x > 0)
      * \param out:  [out] nmax+1 要素
      */
-    static void sf_neumann_half_int(int nmax, long double x, std::vector<long double> &out)
+    static void neumann_half_int(int nmax, long double x, std::vector<long double> &out)
     {
-        if(nmax<0) throw std::invalid_argument("ThBessel::sf_neumann_half_int: nmax < 0");
-        if(x<=0.0L) throw std::invalid_argument("ThBessel::sf_neumann_half_int: x <= 0");
-        sf_sph_neumann(nmax, x, out);
+        if(nmax<0) throw std::invalid_argument("ThBessel::neumann_half_int: nmax < 0");
+        if(x<=0.0L) throw std::invalid_argument("ThBessel::neumann_half_int: x <= 0");
+        sph_neumann(nmax, x, out);
         const long double pi = std::acos(-1.0L);
         const long double f  = std::sqrt(2.0L*x/pi);
-        for(std::size_t i=0; i<out.size(); ++i) out[i] *= f;
-        _check_finite("sf_neumann_half_int", "n", x, out);
+        for(int i=0; i<(int)out.size(); ++i) out[i] *= f;
+        _check_finite("neumann_half_int", "n", x, out);
     }
 
     // =========================================================
@@ -267,9 +267,9 @@ public:
      * 外向き円筒波を表す。Y_n が原点で発散するため x > 0 が必要。
      * 虚部の Y_n が long double の表現範囲を超える場合は overflow_error を投げる。
      */
-    static void sf_hankel1(int nmax, long double x, std::vector<std::complex<long double> > &out)
+    static void hankel1(int nmax, long double x, std::vector<std::complex<long double> > &out)
     {
-        _hankel_impl("sf_hankel1", nmax, x, +1.0L, out);
+        _hankel_impl("hankel1", nmax, x, +1.0L, out);
     }
 
     /*!
@@ -277,9 +277,9 @@ public:
      *
      * 内向き円筒波を表す。実引数に対して H^{(2)} = conj(H^{(1)}) である。
      */
-    static void sf_hankel2(int nmax, long double x, std::vector<std::complex<long double> > &out)
+    static void hankel2(int nmax, long double x, std::vector<std::complex<long double> > &out)
     {
-        _hankel_impl("sf_hankel2", nmax, x, -1.0L, out);
+        _hankel_impl("hankel2", nmax, x, -1.0L, out);
     }
 
     // =========================================================
@@ -315,13 +315,13 @@ public:
      * \param x:    argument (x >= 0)
      * \param out:  [out] lmax+1 要素
      */
-    static void sf_sph_bessel(int lmax, long double x, std::vector<long double> &out)
+    static void sph_bessel(int lmax, long double x, std::vector<long double> &out)
     {
-        if(lmax<0) throw std::invalid_argument("ThBessel::sf_sph_bessel: lmax < 0");
-        if(x<0.0L) throw std::invalid_argument("ThBessel::sf_sph_bessel: x < 0");
-        out.assign((std::size_t)lmax + 1, 0.0L);
+        if(lmax<0) throw std::invalid_argument("ThBessel::sph_bessel: lmax < 0");
+        if(x<0.0L) throw std::invalid_argument("ThBessel::sph_bessel: x < 0");
+        out.assign(lmax+1, 0.0L);
         if(x<small_x_threshold){
-            for(int l=0; l<=lmax; ++l) out[(std::size_t)l] = _sph_bessel_small_x(l,x);
+            for(int l=0; l<=lmax; ++l) out[l] = _sph_bessel_small_x(l,x);
         }else if((long double)lmax >= x){
             _sph_bessel_downward_all(lmax, x, out);
         }else{
@@ -333,13 +333,13 @@ public:
                 out[1] = j1;
                 for(int l=2; l<=lmax; ++l){
                     const long double jl = ((2.0L*(long double)l - 1.0L)/x)*j1 - j0;
-                    out[(std::size_t)l] = jl;
+                    out[l] = jl;
                     j0 = j1;
                     j1 = jl;
                 }
             }
         }
-        _check_finite("sf_sph_bessel", "l", x, out);
+        _check_finite("sph_bessel", "l", x, out);
     }
 
     // =========================================================
@@ -355,14 +355,14 @@ public:
      * 真値が long double の表現範囲を超えると overflow_error を投げる。
      *
      * \param lmax: 最大次数 (lmax >= 0)
-     * \param x:    argument (x > 0)
+     * \param x:     argument (x > 0)
      * \param out:  [out] lmax+1 要素
      */
-    static void sf_sph_neumann(int lmax, long double x, std::vector<long double> &out)
+    static void sph_neumann(int lmax, long double x, std::vector<long double> &out)
     {
-        if(lmax<0) throw std::invalid_argument("ThBessel::sf_sph_neumann: lmax < 0");
-        if(x<=0.0L) throw std::invalid_argument("ThBessel::sf_sph_neumann: x <= 0");
-        out.assign((std::size_t)lmax + 1, 0.0L);
+        if(lmax<0) throw std::invalid_argument("ThBessel::sph_neumann: lmax < 0");
+        if(x<=0.0L) throw std::invalid_argument("ThBessel::sph_neumann: x <= 0");
+        out.assign(lmax+1, 0.0L);
         long double y_0 = -std::cos(x) / x;
         out[0] = y_0;
         if(lmax>=1){
@@ -371,12 +371,12 @@ public:
             //raising relation
             for(int l=2; l<=lmax; ++l){
                 const long double y_l = (2.0L*(long double)l-1.0L) / x*y_1 - y_0;
-                out[(std::size_t)l] = y_l;
+                out[l] = y_l;
                 y_0 = y_1;
                 y_1 = y_l;
             }
         }
-        _check_finite("sf_sph_neumann", "l", x, out);
+        _check_finite("sph_neumann", "l", x, out);
     }
 
     // =========================================================
@@ -393,7 +393,7 @@ public:
      * 求める場合に生じる規格化の不整合がない。
      *
      * j_l は原点で正則なので x -> 0 の極限値を返せる。
-     * 球Neumann側 (sf_sph_neumann_deriv) は y_l が原点で発散するため
+     * 球Neumann側 (sph_neumann_deriv) は y_l が原点で発散するため
      * 同じ扱いができず、例外を投げる。この非対称性は関数の性質の差に由来する。
      *
      * j_l 自身は絶対値が 1 を超えないが、漸化式の係数 (l+1)/x は
@@ -407,25 +407,24 @@ public:
      * \param x:    argument
      * \param out:  [out] lmax+1 要素
      */
-    static void sf_sph_bessel_deriv(int lmax, long double x, std::vector<long double> &out)
+    static void sph_bessel_deriv(int lmax, long double x, std::vector<long double> &out)
     {
         if(lmax<0){
-            throw std::invalid_argument("ThBessel::sf_sph_bessel_deriv: lmax < 0");
+            throw std::invalid_argument("ThBessel::sph_bessel_deriv: lmax < 0");
         }
         if(x<=0.0L){
             //x->0 の極限: j_0'(0) = 0,  j_1'(0) = 1/3,  j_l'(0) = 0 (l >= 2)
-            out.assign((std::size_t)lmax + 1, 0.0L);
+            out.assign(lmax+1, 0.0L);
             if(lmax>=1) out[1] = 1.0L/3.0L;
         }else{
             std::vector<long double> j;
-            sf_sph_bessel((lmax>=1) ? lmax : 1, x, j);
-            out.assign((std::size_t)lmax + 1, 0.0L);
+            sph_bessel((lmax>=1) ? lmax : 1, x, j);
+            out.assign(lmax+1, 0.0L);
             out[0] = -j[1];
             for(int l=1; l<=lmax; ++l)
-                out[(std::size_t)l] = j[(std::size_t)(l-1)]
-                                    - (long double)(l+1)/x*j[(std::size_t)l];
+                out[l] = j[l-1] - (long double)(l+1)/x*j[l];
         }
-        _check_finite("sf_sph_bessel_deriv", "l", x, out);
+        _check_finite("sph_bessel_deriv", "l", x, out);
     }
 
     // =========================================================
@@ -439,7 +438,7 @@ public:
      * 球Bessel関数と同じ形である。
      *
      * y_l は原点で発散するため x <= 0 は受け付けない。
-     * sf_sph_neumann と規約を揃えて invalid_argument を投げる。
+     * sph_neumann と規約を揃えて invalid_argument を投げる。
      *
      * 小さい x では y_l(x) ~ -(2l-1)!! / x^{l+1},
      * y_l'(x) ~ (l+1)(2l-1)!! / x^{l+2} と急増する。
@@ -456,22 +455,21 @@ public:
      * \param x:    argument (x > 0)
      * \param out:  [out] lmax+1 要素
      */
-    static void sf_sph_neumann_deriv(int lmax, long double x, std::vector<long double> &out)
+    static void sph_neumann_deriv(int lmax, long double x, std::vector<long double> &out)
     {
         if(lmax<0){
-            throw std::invalid_argument("ThBessel::sf_sph_neumann_deriv: lmax < 0");
+            throw std::invalid_argument("ThBessel::sph_neumann_deriv: lmax < 0");
         }
         if(x<=0.0L){
-            throw std::invalid_argument("ThBessel::sf_sph_neumann_deriv: x <= 0");
+            throw std::invalid_argument("ThBessel::sph_neumann_deriv: x <= 0");
         }
         std::vector<long double> y;
-        sf_sph_neumann((lmax>=1) ? lmax : 1, x, y);
-        out.assign((std::size_t)lmax + 1, 0.0L);
+        sph_neumann(((lmax>=1) ? lmax : 1), x, y);
+        out.assign(lmax+1, 0.0L);
         out[0] = -y[1];
         for(int l=1; l<=lmax; ++l)
-            out[(std::size_t)l] = y[(std::size_t)(l-1)]
-                                - (long double)(l+1)/x*y[(std::size_t)l];
-        _check_finite("sf_sph_neumann_deriv", "l", x, out);
+            out[l] = y[l-1] - (long double)(l+1)/x*y[l];
+        _check_finite("sph_neumann_deriv", "l", x, out);
     }
 
     // =========================================================
@@ -489,10 +487,9 @@ public:
      *   h_0^{(1)}(x) = -i exp(ix) / x
      *   h_1^{(1)}(x) = -exp(ix)/x * (1 + i/x)
      */
-    static void sf_sph_hankel1(int lmax, long double x,
-                               std::vector<std::complex<long double> > &out)
+    static void sph_hankel1(int lmax, long double x, std::vector<std::complex<long double> > &out)
     {
-        _sph_hankel_impl("sf_sph_hankel1", lmax, x, +1.0L, false, out);
+        _sph_hankel_impl("sph_hankel1", lmax, x, +1.0L, false, out);
     }
 
     /*!
@@ -500,24 +497,19 @@ public:
      *
      * 実引数に対して h^{(2)} = conj(h^{(1)}) が厳密に成り立つ。
      */
-    static void sf_sph_hankel2(int lmax, long double x,
-                               std::vector<std::complex<long double> > &out)
+    static void sph_hankel2(int lmax, long double x, std::vector<std::complex<long double> > &out)
     {
-        _sph_hankel_impl("sf_sph_hankel2", lmax, x, -1.0L, false, out);
+        _sph_hankel_impl("sph_hankel2", lmax, x, -1.0L, false, out);
     }
 
     /*!
      * \brief out[l] = h_l^{(1)'}(x) = j_l'(x) + i y_l'(x), l = 0..lmax
      *
-     * 返すのは引数微分である。r 微分が必要なら k を掛けること。
-     * Photoionization.tex の RadialWaveFunc_5
-     *   exp(2 i delta_l) = -[gamma_l h^{(2)} - k h^{(2)'}] / [gamma_l h^{(1)} - k h^{(1)'}]
-     * における h^{(1)'} がこれにあたる。式に k が陽に現れるのは連鎖律の分である。
+     * 返すのは x 微分である. x=kr の r 微分が必要なら k を掛けること。
      */
-    static void sf_sph_hankel1_deriv(int lmax, long double x,
-                                     std::vector<std::complex<long double> > &out)
+    static void sph_hankel1_deriv(int lmax, long double x, std::vector<std::complex<long double> > &out)
     {
-        _sph_hankel_impl("sf_sph_hankel1_deriv", lmax, x, +1.0L, true, out);
+        _sph_hankel_impl("sph_hankel1_deriv", lmax, x, +1.0L, true, out);
     }
 
     /*!
@@ -525,10 +517,9 @@ public:
      *
      * 実引数に対して h^{(2)'} = conj(h^{(1)'}) が厳密に成り立つ。
      */
-    static void sf_sph_hankel2_deriv(int lmax, long double x,
-                                     std::vector<std::complex<long double> > &out)
+    static void sph_hankel2_deriv(int lmax, long double x, std::vector<std::complex<long double> > &out)
     {
-        _sph_hankel_impl("sf_sph_hankel2_deriv", lmax, x, -1.0L, true, out);
+        _sph_hankel_impl("sph_hankel2_deriv", lmax, x, -1.0L, true, out);
     }
 
 
@@ -571,26 +562,22 @@ private:
      * \param fn:  関数名 (メッセージ用)
      * \param idx: 次数の記号 "n" または "l" (メッセージ用)
      */
-    static void _check_finite(const char *fn, const char *idx, long double x,
-                              const std::vector<long double> &out)
+    static void _check_finite(const char *fn, const char *idx, long double x, const std::vector<long double> &out)
     {
         for(std::size_t i=0; i<out.size(); ++i){
             if(!std::isfinite(out[i])){
                 throw std::overflow_error(
-                    std::string("ThBessel::") + fn + ": overflow at " + idx + "="
-                    + std::to_string(i) + ", x=" + _fmt_exp(x));
+                    std::string("ThBessel::")+fn+": overflow at "+idx+"="+std::to_string(i)+", x="+_fmt_exp(x));
             }
         }
     }
 
-    static void _check_finite(const char *fn, const char *idx, long double x,
-                              const std::vector<std::complex<long double> > &out)
+    static void _check_finite(const char *fn, const char *idx, long double x, const std::vector<std::complex<long double> > &out)
     {
         for(std::size_t i=0; i<out.size(); ++i){
             if(!std::isfinite(out[i].real()) || !std::isfinite(out[i].imag())){
                 throw std::overflow_error(
-                    std::string("ThBessel::") + fn + ": overflow at " + idx + "="
-                    + std::to_string(i) + ", x=" + _fmt_exp(x));
+                    std::string("ThBessel::")+fn+": overflow at "+idx+"="+std::to_string(i)+", x="+_fmt_exp(x));
             }
         }
     }
@@ -599,26 +586,35 @@ private:
     // Hankel: 共通実装 (sign = +1 で第1種、-1 で第2種)
     // =========================================================
 
-    static void _hankel_impl(const char *fn, int nmax, long double x, long double sign,
-                             std::vector<std::complex<long double> > &out)
+    static void _hankel_impl(
+        const char *fn,
+        int nmax,
+        long double x,
+        long double sign,
+        std::vector<std::complex<long double>> &out)
     {
         std::vector<long double> J, Y;
-        sf_bessel(nmax, x, J);
-        sf_neumann(nmax, x, Y);
-        out.assign((std::size_t)nmax + 1, std::complex<long double>(0.0L, 0.0L));
-        for(std::size_t i=0; i<out.size(); ++i)
+        bessel(nmax, x, J);
+        neumann(nmax, x, Y);
+        out.assign(nmax+1, std::complex<long double>(0.0L, 0.0L));
+        for(int i=0; i<(int)out.size(); ++i)
             out[i] = std::complex<long double>(J[i], sign*Y[i]);
         _check_finite(fn, "n", x, out);
     }
 
-    static void _sph_hankel_impl(const char *fn, int lmax, long double x, long double sign,
-                                 bool deriv, std::vector<std::complex<long double> > &out)
+    static void _sph_hankel_impl(
+        const char *fn,
+        int lmax,
+        long double x,
+        long double sign,
+        bool deriv,
+        std::vector<std::complex<long double>> &out)
     {
         std::vector<long double> j, y;
-        if(deriv){ sf_sph_bessel_deriv(lmax, x, j); sf_sph_neumann_deriv(lmax, x, y); }
-        else     { sf_sph_bessel      (lmax, x, j); sf_sph_neumann      (lmax, x, y); }
-        out.assign((std::size_t)lmax + 1, std::complex<long double>(0.0L, 0.0L));
-        for(std::size_t i=0; i<out.size(); ++i)
+        if(deriv){ sph_bessel_deriv(lmax, x, j); sph_neumann_deriv(lmax, x, y); }
+        else     { sph_bessel      (lmax, x, j); sph_neumann      (lmax, x, y); }
+        out.assign(lmax+1, std::complex<long double>(0.0L, 0.0L));
+        for(int i=0; i<(int)out.size(); ++i)
             out[i] = std::complex<long double>(j[i], sign*y[i]);
         _check_finite(fn, "l", x, out);
     }
@@ -688,14 +684,11 @@ private:
      *
      * この性質はMiller法に固有であり、回避するには低次側を上昇経路で
      * 別に埋める必要がある。そうすると配列全体で3項漸化式が厳密に
-     * 成り立つという性質 (sf_sph_bessel の説明を参照) が接続点で崩れる。
+     * 成り立つという性質 (sph_bessel の説明を参照) が接続点で崩れる。
      */
-    static void _sph_bessel_downward_all(int lmax, long double x,
-                                         std::vector<long double> &out)
+    static void _sph_bessel_downward_all(int lmax, long double x, std::vector<long double> &out)
     {
-        const int lstart = lmax + 25
-                         + (int)std::sqrt(40.0*(double)(lmax>0?lmax:1))
-                         + (int)x;
+        const int lstart = lmax + 25 + (int)std::sqrt(40.0*(double)(lmax>0?lmax:1)) + (int)x;
         long double jnp1 = 0.0L;        // j_{n+1}
         long double jn   = 1.0e-280L;   // j_n  (n = lstart、スケールは任意)
         long double j0s  = 0.0L;        // j_0 (スケール込み)
@@ -705,14 +698,14 @@ private:
             jnp1 = jn;
             jn   = jnm1;                // ここで jn = j_{n-1}
             const int idx = n - 1;
-            if(idx <= lmax) out[(std::size_t)idx] = jn;
+            if(idx <= lmax) out[idx] = jn;
             if(idx == 1) j1s = jn;
             if(idx == 0) j0s = jn;
             //オーバーフロー回避のための再スケール (比には影響しない)
             if(std::fabs(jn) > 1.0e250L){
                 jn *= 1.0e-250L;  jnp1 *= 1.0e-250L;
                 j1s *= 1.0e-250L; j0s  *= 1.0e-250L;
-                for(std::size_t i=0; i<out.size(); ++i) out[i] *= 1.0e-250L;
+                for(int i=0; i<(int)out.size(); ++i) out[i] *= 1.0e-250L;
             }
         }
         const long double j0t = std::sin(x)/x;
@@ -720,7 +713,7 @@ private:
         long double scale;
         if(std::fabs(j0s) >= std::fabs(j1s)) scale = j0t / j0s;
         else                                 scale = j1t / j1s;
-        for(std::size_t i=0; i<out.size(); ++i) out[i] *= scale;
+        for(int i=0; i<(int)out.size(); ++i) out[i] *= scale;
     }
 
     //--------------------------------------------------------
@@ -764,13 +757,9 @@ private:
      * 規格化定数が配列で1つであるため、絶対精度は配列最大値を基準に
      * 保証されるが、個々の要素の相対精度はその要素の零点近傍で劣化する。
      */
-    static void _bessel_downward_all(int nmax, long double x,
-                                     long double J0t, long double J1t,
-                                     std::vector<long double> &out)
+    static void _bessel_downward_all(int nmax, long double x, long double J0t, long double J1t, std::vector<long double> &out)
     {
-        const int nstart = nmax + 25
-                         + (int)std::sqrt(40.0*(double)(nmax>0?nmax:1))
-                         + (int)x;
+        const int nstart = nmax + 25 + (int)std::sqrt(40.0*(double)(nmax>0?nmax:1)) + (int)x;
         long double Jnp1 = 0.0L;
         long double Jn   = 1.0e-280L;
         long double J0s  = 0.0L;
@@ -780,19 +769,19 @@ private:
             Jnp1 = Jn;
             Jn   = Jnm1;
             const int idx = k - 1;
-            if(idx <= nmax) out[(std::size_t)idx] = Jn;
+            if(idx <= nmax) out[idx] = Jn;
             if(idx == 1) J1s = Jn;
             if(idx == 0) J0s = Jn;
             if(std::fabs(Jn) > 1.0e250L){
                 Jn *= 1.0e-250L;  Jnp1 *= 1.0e-250L;
                 J1s *= 1.0e-250L; J0s  *= 1.0e-250L;
-                for(std::size_t i=0; i<out.size(); ++i) out[i] *= 1.0e-250L;
+                for(int i=0; i<(int)out.size(); ++i) out[i] *= 1.0e-250L;
             }
         }
         long double scale;
         if(std::fabs(J0s) >= std::fabs(J1s)) scale = J0t / J0s;
         else                                 scale = J1t / J1s;
-        for(std::size_t i=0; i<out.size(); ++i) out[i] *= scale;
+        for(int i=0; i<(int)out.size(); ++i) out[i] *= scale;
     }
 
     //J_0(x) = sum_{k=0}^{\infty} (-1)^k (x/2)^{2k} / (k!)^2
@@ -867,8 +856,7 @@ private:
             corr += term*(Hk + Hkp1);
             if(std::fabs(term)<1.0e-22L) break;
         }
-        long double ret = (2.0L/pi)*(J1*(std::log(xh)+euler_mascheroni_cnst) - 1.0L/x)
-                          - corr/pi;
+        long double ret = (2.0L/pi)*(J1*(std::log(xh)+euler_mascheroni_cnst) - 1.0L/x) - corr/pi;
         return ret;
     }
 
@@ -886,9 +874,7 @@ private:
      * a_{k+1}(n) = a_k(n) * \frac{ 4n^2 - (2k+1)^2 }{ (k+1)*8 }
      * k = 2s
      */
-    static void _bessel_pq(
-        int n, long double x,
-        long double &P_out, long double &Q_out)
+    static void _bessel_pq(int n, long double x, long double &P_out, long double &Q_out)
     {
         const long double mu = 4.0L*(long double)n*(long double)n;  //4n^2
         long double P = 0.0L, Q = 0.0L;

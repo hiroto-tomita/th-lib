@@ -187,7 +187,7 @@ public:
         // [S4c 2026-08-10] j_l と y_l を別々に取って複素数を組む代わりに、
         // th_bessel.h の球Hankel関数をそのまま使う。同じ量を2箇所で組み立てる
         // 状態を解消する。_sph_hankel_impl (th_bessel.h) も同じ lmax と同じ x で
-        // sf_sph_bessel と sf_sph_neumann を呼び complex(j, +y) を作るため、
+        // sph_bessel と sph_neumann を呼び complex(j, +y) を作るため、
         // double へ落とした結果は変わらない。
         // [ORIG]         VecC h(lmax + 1);
         // [ORIG]         std::vector<long double> jt, yt;
@@ -199,7 +199,7 @@ public:
         // [ORIG]         return h;
         VecC h(lmax + 1);
         std::vector<std::complex<long double> > ht;
-        ThBessel::sf_sph_hankel1(lmax, (long double)x, ht);
+        ThBessel::sph_hankel1(lmax, (long double)x, ht);
         for(int l = 0; l <= lmax; ++l)
             h(l) = Cplx(static_cast<double>(ht[(std::size_t)l].real()),
                         static_cast<double>(ht[(std::size_t)l].imag()));
@@ -207,9 +207,9 @@ public:
     }
 
     // [2026-08-05] SphBesselDownward を削除した。
-    // th_bessel.h の sf_sph_bessel が l >= x で下降漸化式 (Miller法) を使うように
+    // th_bessel.h の sph_bessel が l >= x で下降漸化式 (Miller法) を使うように
     // なったため、本関数の存在理由 (th_bessel の上昇漸化式が l > x で不安定) が
-    // 消えた。呼び出し元は ThBessel::sf_sph_bessel へ移行済みである。
+    // 消えた。呼び出し元は ThBessel::sph_bessel へ移行済みである。
     // 本関数は double 精度、再スケール無し、規格化に j_0 のみを使っており、
     // x が pi の整数倍近傍で j_0 が 0 に近づくと比が悪条件になる欠点があった。
     // [ORIG] //! 下降漸化式 (Miller法) による球Bessel j_l。l > xの領域でも安定。

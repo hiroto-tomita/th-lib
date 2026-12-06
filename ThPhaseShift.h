@@ -501,10 +501,10 @@ private:
     {
         const long double ka = k * a;
         std::vector<long double> jt, yt, jpt, ypt;
-        ThBessel::sf_sph_bessel       (l, ka, jt);
-        ThBessel::sf_sph_neumann      (l, ka, yt);
-        ThBessel::sf_sph_bessel_deriv (l, ka, jpt);
-        ThBessel::sf_sph_neumann_deriv(l, ka, ypt);
+        ThBessel::sph_bessel       (l, ka, jt);
+        ThBessel::sph_neumann      (l, ka, yt);
+        ThBessel::sph_bessel_deriv (l, ka, jpt);
+        ThBessel::sph_neumann_deriv(l, ka, ypt);
         const std::size_t li = static_cast<std::size_t>(l);
         N = gamma * jt[li] - k * jpt[li];
         D = gamma * yt[li] - k * ypt[li];

@@ -219,20 +219,7 @@ public:
         // --- 代表的な (l, m) ペアでテストを実行 ---
         for(int l=0; l<=l_max_test; l++){
             // 10刻みとl_max_testの時のみ結果を表示
-            if(l%100!=0 && l!=l_max_test && l!=0){continue;}
-
-            // for(int m=0; m<=l; m++){
-            //     long double numerical_norm = Simpson(l, m, l, m, 0.0L, pi, 20000);
-            //     long double theoretical_norm = 1.0L; // theta積分の理論値
-            //     //結果の出力
-            //     std::cout << "Norm. Check : l1=" << std::setw(3) << l << ", m1=" << std::setw(3) << m
-            //               << " | Integral: " << std::setw(12) << std::scientific << numerical_norm
-            //               << " | Theoretical: " << std::setw(12) << std::scientific << theoretical_norm
-            //               << " | Diff: " << std::setw(12) << std::scientific << std::abs(numerical_norm - theoretical_norm)
-            //               << std::endl;
-            // }
-
-            // int m = l;
+            if(l%100!=0 && l!=l_max_test && l!=0)  continue;
             int m = l/2;
             try {
                 // 1. 正規性のテスト (l1=l, m1=m, l2=l, m2=m)

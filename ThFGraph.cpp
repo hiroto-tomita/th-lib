@@ -113,8 +113,6 @@ void ThFGraph::SetXAxisTitle(std::string title) { xTitle_ = title; }
 void ThFGraph::SetYAxisTitle(std::string title) { yTitle_ = title; }
 void ThFGraph::SetXAxisIsWriteNumeral(bool v)   { writeXNumeral_ = v; }
 void ThFGraph::SetYAxisIsWriteNumeral(bool v)   { writeYNumeral_ = v; }
-
-// [MODIFIED 2026-06-17] 対数軸の設定
 void ThFGraph::SetXAxisLog(bool v) { xLog_ = v; }
 void ThFGraph::SetYAxisLog(bool v) { yLog_ = v; }
 
@@ -245,20 +243,6 @@ bool ThFGraph::eventFilter(QObject *watched, QEvent *event)
 // Drawing helpers — static utilities
 // ---------------------------------------------------------------------------
 
-// [ORIG]
-// [ORIG] double ThFGraph::toScrX(double x, double xMin, double xMax, int left, int right)
-// [ORIG] {
-// [ORIG]     if(xMax == xMin) return (left + right) * 0.5;
-// [ORIG]     return left + (x - xMin) / (xMax - xMin) * (right - left);
-// [ORIG] }
-// [ORIG]
-// [ORIG] double ThFGraph::toScrY(double y, double yMin, double yMax, int top, int bottom)
-// [ORIG] {
-// [ORIG]     if(yMax == yMin) return (top + bottom) * 0.5;
-// [ORIG]     return bottom - (y - yMin) / (yMax - yMin) * (bottom - top);
-// [ORIG] }
-
-// [MODIFIED 2026-06-17] log 引数追加。log=true のとき log10 を適用して線形マップ。
 //   引数はデータ空間。非正値（log 時）は NaN を返し、呼び出し側がセグメント分割で扱う。
 double ThFGraph::toScrX(double x, double xMin, double xMax, int left, int right, bool log)
 {
@@ -286,8 +270,7 @@ double ThFGraph::toScrY(double y, double yMin, double yMax, int top, int bottom,
     return bottom - (y - yMin) / (yMax - yMin) * (bottom - top);
 }
 
-// [MODIFIED 2026-06-17] 対数軸の目盛り（データ空間）を生成。
-//   各ディケード 10^k を主目盛りとし、2×10^k, 5×10^k をマイナー目盛りとして加える。
+//各ディケード 10^k を主目盛りとし、2×10^k, 5×10^k をマイナー目盛りとして加える。
 void ThFGraph::logTicks(double vmin, double vmax, std::vector<double> &ticks)
 {
     ticks.clear();
@@ -338,8 +321,7 @@ void ThFGraph::calcAutoMinMax(double &xmin, double &xmax,
         ymin = yMin_; ymax = yMax_;
         return;
     }
-
-    // [MODIFIED 2026-06-17] NaN/Inf を除外して走査。対数軸用に正値の最小も追跡。
+    //NaN/Inf を除外して走査。対数軸用に正値の最小も追跡。
     bool first = true;
     double xpmin = std::numeric_limits<double>::infinity(); // 正値の最小 (x)
     double ypmin = std::numeric_limits<double>::infinity(); // 正値の最小 (y)
@@ -430,17 +412,7 @@ void ThFGraph::Draw1D(int W, int H)
     p.drawRect(left, top, right - left, bottom - top);
 
     // ---- X axis ticks & numerals ----
-    // [ORIG]
-    // [ORIG] double tmX;
-    // [ORIG] tickParams(xMax - xMin, tmX);
-    // [ORIG] if(tmX > 0){
-    // [ORIG]     double vx = std::floor(xMin / tmX) * tmX;
-    // [ORIG]     for(; vx <= xMax + tmX * 0.5; vx += tmX){
-    // [ORIG]         int px = static_cast<int>(toScrX(vx, xMin, xMax, left, right));
-    // [ORIG]         ... (linear のみ)
-    // [ORIG]     }
-    // [ORIG] }
-    // [MODIFIED 2026-06-17] 対数軸では decade 目盛り、線形軸では 1-2-5 目盛りを生成。
+    //対数軸では decade 目盛り、線形軸では 1-2-5 目盛りを生成。
     {
         std::vector<double> xticks;
         if(xLog_){
@@ -473,17 +445,7 @@ void ThFGraph::Draw1D(int W, int H)
     }
 
     // ---- Y axis ticks & numerals ----
-    // [ORIG]
-    // [ORIG] double tmY;
-    // [ORIG] tickParams(yMax - yMin, tmY);
-    // [ORIG] if(tmY > 0){
-    // [ORIG]     double vy = std::floor(yMin / tmY) * tmY;
-    // [ORIG]     for(; vy <= yMax + tmY * 0.5; vy += tmY){
-    // [ORIG]         int py = static_cast<int>(toScrY(vy, yMin, yMax, top, bottom));
-    // [ORIG]         ... (linear のみ)
-    // [ORIG]     }
-    // [ORIG] }
-    // [MODIFIED 2026-06-17] 対数軸では decade 目盛り、線形軸では 1-2-5 目盛りを生成。
+    //対数軸では decade 目盛り、線形軸では 1-2-5 目盛りを生成。
     {
         std::vector<double> yticks;
         if(yLog_){
@@ -520,26 +482,14 @@ void ThFGraph::Draw1D(int W, int H)
     }
 
     // ---- wave polylines ----
-    // [ORIG]
-    // [ORIG] for(auto &kv : waves_){
-    // [ORIG]     auto &w = kv.second;
-    // [ORIG]     if(!w.lineVisible || w.x.empty()) continue;
-    // [ORIG]     p.setPen(QPen(w.color, 1));
-    // [ORIG]     QVector<QPointF> pts;
-    // [ORIG]     for(size_t i = 0; i < w.x.size(); ++i)
-    // [ORIG]         pts.append(QPointF(toScrX(w.x[i], xMin, xMax, left, right),
-    // [ORIG]                            toScrY(w.y[i], yMin, yMax, top,  bottom)));
-    // [ORIG]     p.drawPolyline(pts);   // NaN/非正値も補間して接続（不正）。間引きなし。
-    // [ORIG] }
-    // [ORIG] // [MODIFIED 2026-06-17] (1) NaN/Inf・対数軸の非正値はセグメント境界として折れ線分割。
-    // [Photoionization S1.3.1] (1) NaN・対数軸の非正値・非有限の x はセグメント境界として折れ線分割。
-    //                       (2) 点数が描画幅の 4 倍超なら min/max エンベロープに間引き。
-    // [Photoionization S1.3.1] (3) y の ±inf は枠のすぐ外 (+inf: top-1、-inf: bottom+1) に置き、
-    //                       隣の点から枠まで線を引く。対数軸の -inf は (1) と同じく分割する。
-    //                       符号の違う inf が隣り合うときは、その間を結ばない。
+    //(1) NaN・対数軸の非正値・非有限の x はセグメント境界として折れ線分割。
+    //(2) 点数が描画幅の 4 倍超なら min/max エンベロープに間引き。
+    //(3) y の ±inf は枠のすぐ外 (+inf: top-1、-inf: bottom+1) に置き、
+    //    隣の点から枠まで線を引く。対数軸の -inf は (1) と同じく分割する。
+    //    符号の違う inf が隣り合うときは、その間を結ばない。
     p.setClipRect(left, top, right - left, bottom - top);
     const int plotW = right - left;
-    // [Photoionization S1.3.1] y のスクリーン座標。±inf 以外は toScrY と同じ値を返す。
+    //y のスクリーン座標。±inf 以外は toScrY と同じ値を返す。
     auto mapY = [&](double y) -> double {
         if(std::isinf(y)){
             if(y > 0.0) return static_cast<double>(top - 1);
@@ -548,7 +498,7 @@ void ThFGraph::Draw1D(int W, int H)
         }
         return toScrY(y, yMin, yMax, top, bottom, yLog_);
     };
-    // [Photoionization S1.3.1] y が +inf なら +1、-inf なら -1、それ以外は 0 を返す。
+    //y が +inf なら +1、-inf なら -1、それ以外は 0 を返す。
     auto infSign = [](double y) -> int {
         return std::isinf(y) ? (y > 0.0 ? 1 : -1) : 0;
     };
@@ -557,19 +507,16 @@ void ThFGraph::Draw1D(int W, int H)
         if(!w.lineVisible || w.x.empty()) continue;
         p.setPen(QPen(w.color, 1));
         const size_t n = std::min(w.x.size(), w.y.size());
-        const bool decimate = (plotW > 0) &&
-                              (n > static_cast<size_t>(4 * plotW));
+        const bool decimate = (plotW > 0) && (n > static_cast<size_t>(4 * plotW));
 
         QVector<QPointF> seg;                       // 現在の連続セグメント
         auto flushSeg = [&](){ if(seg.size() >= 2) p.drawPolyline(seg); seg.clear(); };
 
         if(!decimate){
             // 全点描画（NaN/非正で分割）
-            int prevInf = 0;   // [Photoionization S1.3.1] 直前に足した点の infSign
+            int prevInf = 0;   //直前に足した点の infSign
             for(size_t i = 0; i < n; ++i){
                 const double sx = toScrX(w.x[i], xMin, xMax, left, right, xLog_);
-                // [ORIG] const double sy = toScrY(w.y[i], yMin, yMax, top,  bottom, yLog_);
-                // [ORIG] if(!std::isfinite(sx) || !std::isfinite(sy)){ flushSeg(); continue; }
                 const double sy = mapY(w.y[i]);
                 if(!std::isfinite(sx) || !std::isfinite(sy)){ flushSeg(); prevInf = 0; continue; }
                 const int curInf = infSign(w.y[i]);
@@ -589,11 +536,9 @@ void ThFGraph::Draw1D(int W, int H)
                     colHas = false;
                 }
             };
-            int prevInf = 0;   // [Photoionization S1.3.1] 直前の点の infSign
+            int prevInf = 0;   //直前の点の infSign
             for(size_t i = 0; i < n; ++i){
                 const double sx = toScrX(w.x[i], xMin, xMax, left, right, xLog_);
-                // [ORIG] const double sy = toScrY(w.y[i], yMin, yMax, top,  bottom, yLog_);
-                // [ORIG] if(!std::isfinite(sx) || !std::isfinite(sy)){ flushCol(); flushSeg(); continue; }
                 const double sy = mapY(w.y[i]);
                 if(!std::isfinite(sx) || !std::isfinite(sy)){ flushCol(); flushSeg(); prevInf = 0; continue; }
                 const int curInf = infSign(w.y[i]);
@@ -643,38 +588,14 @@ void ThFGraph::CopyToClipboard()
 void ThFGraph::SaveAsCSV()
 {
     if(!view_) return;
-    // [ORIG] QString filename = QFileDialog::getSaveFileName(
-    // [ORIG]     view_, "Save wave as CSV", "wave.csv", "CSV (*.csv)");
-    // [ORIG] if(filename.isEmpty()) return;
-    // [ORIG]
-    // [ORIG] QFile file(filename);
-    // [ORIG] if(!file.open(QIODevice::WriteOnly | QIODevice::Text)) return;
-    // [ORIG] QTextStream ts(&file);
-    // [ORIG]
-    // [ORIG] for(auto &kv : waves_){
-    // [ORIG]     ts << "# wave " << kv.first << "\n";
-    // [ORIG]     ts << "x,y\n";
-    // [ORIG]     auto &w = kv.second;
-    // [ORIG]     int n = static_cast<int>(std::min(w.x.size(), w.y.size()));
-    // [ORIG]     for(int i = 0; i < n; ++i){
-    // [ORIG]         ts << QString::number(w.x[i], 'g', 12)
-    // [ORIG]            << ","
-    // [ORIG]            << QString::number(w.y[i], 'g', 12)
-    // [ORIG]            << "\n";
-    // [ORIG]     }
-    // [ORIG]     ts << "\n";
-    // [ORIG] }
-    // [Photoionization S1.3.1] 曲線ごとに 1 ファイルを書く。ファイル名の規則は CsvPathForIndex、
-    //   書式は SaveWavesAsCsv にある。ここではダイアログと上書きの確認だけを行う。
-    // [ORIG] const QString pattern = QFileDialog::getSaveFileName(
-    // [ORIG]     view_, "Save wave as CSV (# = wave number)", "wave#.csv", "CSV (*.csv)");
-    // [Photoionization S1.3.1] 選んだ名前のファイルを書くとは限らない (wave0.csv を選ぶと
-    //   wave00.csv、wave01.csv、… を書く) ので、ダイアログの上書きの確認を止め、下の 1 回にまとめる。
+    //曲線ごとに 1 ファイルを書く。ファイル名の規則は CsvPathForIndex、
+    //書式は SaveWavesAsCsv にある。ここではダイアログと上書きの確認だけを行う。
+    //選んだ名前のファイルを書くとは限らない (wave0.csv を選ぶと
+    //wave00.csv、wave01.csv、… を書く) ので、ダイアログの上書きの確認を止め、下の1回にまとめる。
     const QString pattern = QFileDialog::getSaveFileName(
         view_, "Save wave as CSV (# = wave number)", "wave#.csv", "CSV (*.csv)",
         nullptr, QFileDialog::DontConfirmOverwrite);
     if(pattern.isEmpty() || waves_.empty()) return;
-
     //既存のファイルが 1 つでもあれば、まとめて 1 回だけ上書きを確かめる
     QStringList existing;
     const int nWave = static_cast<int>(waves_.size());
@@ -696,7 +617,7 @@ void ThFGraph::SaveAsCSV()
     }
 }
 
-// [Photoionization S1.3.1] ファイル名部分の最後の '#' を index に置き換える (ThFGraph.h の説明を参照)。
+//ファイル名部分の最後の '#' を index に置き換える (ThFGraph.h の説明を参照)。
 QString ThFGraph::CsvPathForIndex(const QString &pattern, int index)
 {
     const qsizetype sep = std::max(pattern.lastIndexOf('/'), pattern.lastIndexOf('\\'));
@@ -714,7 +635,7 @@ QString ThFGraph::CsvPathForIndex(const QString &pattern, int index)
     return dir + name;
 }
 
-// [Photoionization S1.3.1] 1 波形 1 ファイル。各ファイルは 1 行目から "x,y" の値である。
+//1波形1ファイル。各ファイルは1行目から "x,y" の値である。
 bool ThFGraph::SaveWavesAsCsv(const QString &pattern, QString *failedPath) const
 {
     int idx = 0;
@@ -810,7 +731,7 @@ void ThFGraph::ApplyDragZoom()
     int bottom = H - static_cast<int>(marginBottom_);
     if(right <= left || bottom <= top) return;
 
-    // [MODIFIED 2026-06-17] 対数軸ではピクセル→データ逆変換も log10 空間で行う。
+    //対数軸ではピクセル→データ逆変換も log10 空間で行う。
     auto toDataX = [&](int px) -> double {
         const double t = (double)(px - left) / (right - left);
         if(xLog_ && xMin > 0.0 && xMax > 0.0){
