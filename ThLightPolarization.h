@@ -30,8 +30,9 @@
  *                    (偏光: size=1, 非偏光: size=2)
  *                  内側インデックス q+1: 球面成分 ε_q (q ∈ {-1, 0, +1})
  *
- * デフォルト: k̂=+ẑ, SetLinearX() → E=x̂ (ε_{-1}=1/√2, ε_0=0, ε_{+1}=-1/√2)
- * ZYZ Euler 角回転: R = Rz(α)·Ry(β)·Rz(γ), Eigen::Matrix3d を使用
+ * デフォルト: vec_k=+z, SetLinearX() → E=Ex (ε_{-1}=1/√2, ε_0=0, ε_{+1}=-1/√2)
+ * ZYZ Euler 角回転: R = Rz(γ)·Ry(β)·Rz(α) (α を最初に作用させる), Eigen::Matrix3d を使用
+ * [ORIG] ZYZ Euler 角回転: R = Rz(α)·Ry(β)·Rz(γ), Eigen::Matrix3d を使用
  */
 class ThLightPolarization
 {
@@ -128,18 +129,27 @@ public:
     // ---- 回転 ----
 
     /*!
-     * \brief ZYZ Euler 角によるグローバル座標回転 [deg]
-     * R = Rz(α) · Ry(β) · Rz(γ)
+     * \brief ZYZ Euler 角によるグローバル座標回転 [rad]
+     * R = Rz(γ) · Ry(β) · Rz(α)。α を最初に作用させる (MultipleScattering.tex L2460、ThWignerMatrix.h と同じ)。
+     * [ORIG] \brief ZYZ Euler 角によるグローバル座標回転 [deg]
+     * [ORIG] R = Rz(α) · Ry(β) · Rz(γ)
      * 実部・虚部を別々に回転（R は実行列）し、球面成分に再変換する。
      */
-    void RotateByEulerAngle_deg(
-        long double alpha,
-        long double beta,
-        long double gamma)
+    // [ORIG] void RotateByEulerAngle_deg(
+    // [ORIG]     long double alpha,
+    // [ORIG]     long double beta,
+    // [ORIG]     long double gamma)
+    void RotateByEulerAngleRad(
+        long double alpha_rad,
+        long double beta_rad,
+        long double gamma_rad)
     {
-        const long double a = alpha * pi / 180.0L;
-        const long double b = beta  * pi / 180.0L;
-        const long double g = gamma * pi / 180.0L;
+        // [ORIG] const long double a = alpha * pi / 180.0L;
+        // [ORIG] const long double b = beta  * pi / 180.0L;
+        // [ORIG] const long double g = gamma * pi / 180.0L;
+        const long double a = alpha_rad;
+        const long double b = beta_rad;
+        const long double g = gamma_rad;
         //Rotation matrix
         Eigen::Matrix<long double, 3, 3> Rza, Ryb, Rzg;
         Rza << std::cos(a), -std::sin(a), 0.0L,
@@ -151,7 +161,9 @@ public:
         Rzg << std::cos(g), -std::sin(g), 0.0L,
                std::sin(g),  std::cos(g), 0.0L,
                0.0L,         0.0L,        1.0L;
-        const Eigen::Matrix<long double, 3, 3> R = Rza*Ryb*Rzg;
+        // [ORIG] const Eigen::Matrix<long double, 3, 3> R = Rza*Ryb*Rzg;
+        // R = Rz(gamma) Ry(beta) Rz(alpha): alpha を最初に作用させる
+        const Eigen::Matrix<long double, 3, 3> R = Rzg*Ryb*Rza;
         for(auto &E : LE_){
             const std::complex<long double> ex_c = CartEx(E);
             const std::complex<long double> ey_c = CartEy(E);
@@ -203,7 +215,8 @@ public:
     }
 
 private:
-    const long double pi = std::acos(-1.0L);
+    // [ORIG] const long double pi = std::acos(-1.0L);
+    // [TL-3] pi は RotateByEulerAngle_deg の度からラジアンへの変換だけが使っていた。π が要る呼び出し側は標準ライブラリの std::numbers::pi を使う。
     //LE_[index][m+1]
     //偏光光: index=0 のみ
     //無偏光光: index=0 X直線成分, index=1 Y直線成分
