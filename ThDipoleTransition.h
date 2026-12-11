@@ -31,7 +31,8 @@
  * Uses:
  *   ThCoeffSH            (ThCoeffSH.h)            — (l,m) 係数コンテナ
  *   ThLightPolarization  (ThLightPolarization.h)  — 偏光（photon.GetE(q,index)）
- *   ThGauntCoeff         (ThGauntCoeff.h)         — Gaunt 係数
+ * [ORIG]  *   ThGauntCoeff         (ThGauntCoeff.h)         — Gaunt 係数
+ *   ThClebschGordan      (ThClebschGordan.h)      — Gaunt 係数 ([S1.3.6-r2] c^1 は C1() で作る)
  *   ThSphericalHarmonics (th_spherical_harmonics.h) — 球面調和関数・波動関数評価
  *
  * 出力グリッド（ProjectToAngular）:
@@ -46,6 +47,7 @@
 #include "th_spherical_harmonics.h"
 #include "ThCoeffSH.h"
 #include "ThLightPolarization.h"
+#include "ThClebschGordan.h"
 
 #include <complex>
 #include <vector>
@@ -88,7 +90,8 @@ public:
                     if(l_plus1){
                         const int lf = li + 1;
                         if(std::abs(mf) <= lf){
-                            const long double gaunt = ThGauntCoeff::GauntDipole(lf, mf, li, mi, 1);
+// [ORIG]                             const long double gaunt = ThGauntCoeff::GauntDipole(lf, mf, li, mi, 1);
+                            const long double gaunt = C1(lf, mf, li, mi);
                             final_state(lf, mf) += init * eps * gaunt;
                         }
                     }
@@ -96,7 +99,8 @@ public:
                     if(l_minus1){
                         const long lf = li - 1;
                         if(lf>=0 && std::abs(mf)<=lf){
-                            const long double gaunt = ThGauntCoeff::GauntDipole(static_cast<int>(lf), mf, li, mi, 1);
+// [ORIG]                             const long double gaunt = ThGauntCoeff::GauntDipole(static_cast<int>(lf), mf, li, mi, 1);
+                            const long double gaunt = C1(static_cast<int>(lf), mf, li, mi);
                             final_state(lf, mf) += init * eps * gaunt;
                         }
                     }
@@ -190,6 +194,20 @@ public:
                 out[static_cast<long>(ith*n_phi + iph)] = static_cast<float>(std::norm(psi));
             }
         }
+    }
+
+private:
+    /*!
+     * [S1.3.6-r2] 双極子の Gaunt 係数 (Goldberg 形式。ThClebschGordan.h の doc)
+     *   c^1(l',m',l,m) = sqrt(4π/3) ∫ Y*_{l'm'} Y_{1,m'-m} Y_{lm} dΩ
+     *                  = sqrt(4π/3) (-1)^{m'} G(l',-m',1,m'-m,l,m)     (G は ThClebschGordan::Gaunt)
+     * 削除された ThGauntCoeff::GauntDipole(l',m',l,m,1) と同じ 3j 記号を呼び、同じ順で掛ける。
+     */
+    static long double C1(int lf, int mf, int li, int mi)
+    {
+        const long double pi = std::acos(-1.0L);
+        const long double sgn = (std::abs(mf)%2 == 0) ? 1.0L : -1.0L;
+        return std::sqrt(4.0L*pi / 3.0L) * (sgn * ThClebschGordan::Gaunt(lf, -mf, 1, mf-mi, li, mi));
     }
 };
 

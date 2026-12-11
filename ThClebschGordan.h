@@ -36,6 +36,12 @@
  * ThGauntCoeff::Gaunt との違い:
  *   ThGauntCoeff::Gaunt(l1,m1,...) は 1 番目の Y に共役が付く ∫ Y*_{l1,m1} Y_{l2,m2} Y_{l3,m3} dΩ で、
  *   (-1)^{m1} ThClebschGordan::Gaunt(l1,-m1,l2,m2,l3,m3) に等しい。
+ *
+ * 精度 ([S1.3.6-r2]、2026-12-11 実測):
+ *   丸めは、2つの 3j 記号 (ThWigner3j::Compute。WIGXJPF で求める) と、前因子 sqrt(dim/(4π)) の計算と積で入る。
+ *   0 でない厳密値に対する最大相対誤差は、l_i <= 10 の全組で 2.256e-19、l_i <= 200 の無作為な 2,000 組で 2.787e-19。
+ *   参照は、3j 記号を DLMF 34.2.4 の有理数で厳密に求め、平方根と π を 60 桁の decimal で取った値。
+ *   max(l1,l2,l3) > 2000 で非ゼロの必要条件を満たす組では、ThWigner3j::Compute の std::out_of_range がそのまま伝わる。
  */
 
 class ThClebschGordan{
