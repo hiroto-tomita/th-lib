@@ -3,7 +3,7 @@
 
 /**
  * @file ThWignerMatrix.h
- * @brief Wigner の d-matrix / D-matrix (Fourier 級数展開による高精度計算、ヘッダオンリ)
+ * @brief Wigner の d-matrix / D-matrix (Fourier 級数展開による高精度計算, ヘッダオンリ)
  *
  * 規約 (右手系の固定座標系での能動的回転, ZYZ):
  *   R(alpha, beta, gamma) = Rz(gamma) Ry(beta) Rz(alpha)
@@ -50,25 +50,25 @@ public:
     using CMatrix = Eigen::Matrix<Complex, Eigen::Dynamic, Eigen::Dynamic>;
 
 private:
-    int    twoJ_;  //次数 j の2倍. 奇数は j が半整数の場合.
+    int    two_j_;  //次数 j の2倍. 奇数は j が半整数の場合.
     Matrix V_;  //固有ベクトル v_{mu} を ( v_{-j}  ...  v_{+j} ) のように横に並べたユニタリ行列.
     Vector mu_;  //厳密値 -j, ..., +j (m の並びと一致)
     Real   residual_;
 
 public:
     /**
-     * @brief j = twoJ/2 のHermite行列 J_x/hbar を対角化し, 固有ベクトルを保持する.
-     * @param twoJ 2j (>= 0)
+     * @brief j = two_j/2 のHermite行列 J_x/hbar を対角化し, 固有ベクトルを保持する.
+     * @param two_j 2j (>= 0)
      */
-    explicit ThWignerMatrix(int twoJ) : twoJ_(twoJ), residual_(0)
+    explicit ThWignerMatrix(int two_j) : two_j_(two_j), residual_(0)
     {
-        if(twoJ < 0){
-            throw std::invalid_argument("ThWignerMatrix: twoJ must be >= 0");
+        if(two_j < 0){
+            throw std::invalid_argument("ThWignerMatrix: two_j must be >= 0");
         }
-        const int n = twoJ + 1;
+        const int n = two_j + 1;
         mu_.resize(n);
         for(int i=0; i<n; ++i){
-            mu_(i) = static_cast<Real>(2*i-twoJ) / Real(2);
+            mu_(i) = static_cast<Real>(2*i-two_j) / Real(2);
         }
         if(n == 1){
             V_ = Matrix::Ones(1, 1);
@@ -80,11 +80,11 @@ public:
         WVector subdiag(n-1);
         WVector muw(n);
         for(int i=0; i<n-1; ++i){
-            const long long p = static_cast<long long>(twoJ-i) * static_cast<long long>(i+1);
+            const long long p = static_cast<long long>(two_j-i) * static_cast<long long>(i+1);
             subdiag(i) = std::sqrt(static_cast<Work>(p)) / Work(2);
         }
         for(int i=0; i<n; ++i){
-            muw(i) = static_cast<Work>(2*i-twoJ) / Work(2);
+            muw(i) = static_cast<Work>(2*i-two_j) / Work(2);
         }
         // 実対称3重対角行列の固有値分解。固有値は昇順なので、列 i が mu = -j + i に対応する
         Eigen::SelfAdjointEigenSolver<WMatrix> solver;
@@ -101,8 +101,8 @@ public:
         V_ = solver.eigenvectors().template cast<Real>();
     }
 
-    int TwoJ() const { return twoJ_; }
-    int Dim()  const { return twoJ_+1; }
+    int TwoJ() const { return two_j_; }
+    int Dim()  const { return two_j_+1; }
 
     /**
      * @brief d^j_{m'm}(beta)
@@ -233,12 +233,12 @@ public:
     Real EigenvalueResidual() const { return residual_; }
 
 private:
-    int  Index(int twoM) const { return (twoM + twoJ_) / 2; }
-    bool InRange(int twoM) const { return (-twoJ_ <= twoM) && (twoM <= twoJ_); }
+    int  Index(int twoM) const { return (twoM + two_j_) / 2; }
+    bool InRange(int twoM) const { return (-two_j_ <= twoM) && (twoM <= two_j_); }
 
     void CheckParity(int twoM) const
     {
-        if((twoJ_ - twoM) % 2 != 0){
+        if((two_j_ - twoM) % 2 != 0){
             throw std::invalid_argument("ThWignerMatrix: 2m and 2j must have the same parity");
         }
     }

@@ -14,32 +14,7 @@
  * @file ThWigner3j.h
  * @brief Wigner 3j 記号の計算
  *
- * [ORIG]  * Racah 公式と対数階乗テーブルを用いて Wigner 3j 記号を厳密計算する。
- * [ORIG]  * 比ゼロ条件:
- * [ORIG]  *   1. m1 + m2 + m3 = 0
- * [ORIG]  *   2. 三角条件 |j1-j2| <= j3 <= j1+j2
- * [ORIG]  *   3. |mi| <= ji (i=1,2,3)
- * [ORIG]  *   4. j1+j2+j3 が偶数かどうかは(0,0,0)行のみ追加拘束
- * [ORIG]  * DLMF §34.2、§34.3 に従い、整数の j の Wigner 3j 記号 (j1 j2 j3 | m1 m2 m3) を求める。
- * [ORIG]  * 半整数の j は扱わない。
- * [ORIG]  *
- * [ORIG]  * 非ゼロの必要条件 (当たれば計算せずに厳密な 0 を返す):
- * [ORIG]  *   1. m1 + m2 + m3 = 0 (DLMF 34.2.3)
- * [ORIG]  *   2. 三角条件 |j1-j2| <= j3 <= j1+j2 (34.2.1)
- * [ORIG]  *   3. |mi| <= ji (i=1,2,3) (34.2.2)
- * [ORIG]  *   4. m1 = m2 = m3 = 0 のときは j1+j2+j3 が偶数 (34.3.5)
- * [ORIG]  *
- * [ORIG]  * 計算法:
- * [ORIG]  *   - m1 = m2 = m3 = 0 は閉形式 34.3.5 で求める。符号交代の和を使わない。
- * [ORIG]  *   - それ以外は Racah の1重和 34.2.4 (Δ は 34.2.5) で求める。
- * [ORIG]  *     最初の項 (s = s_min) を n! と sqrt(n!) の表から作り、続く項は 34.2.6 の 3F2 の項比
- * [ORIG]  *       t_{s+1}/t_s = -(j1+j2-j3-s)(j1-m1-s)(j2+m2-s) / [(s+1)(j3-j2+m1+s+1)(j3-j1-m2+s+1)]
- * [ORIG]  *     を掛けて作る。項比の分子と分母は整数の積で、long double で厳密に表せる。exp と log は使わない。
- * [ORIG]  *   - n! と sqrt(n!) の表は、n! が long double に収まる n <= kFactMax (= 1754) で作る。
- * [ORIG]  *     関数内の static const として初回に1度だけ作る (C++11 の初期化の規則でスレッド安全) 。
- * [ORIG]  *   - J+1 > kFactMax (J = j1+j2+j3) のときは、旧の式 (対数階乗と exp) で計算する。
- * [ORIG]  *     対数階乗の表は呼び出しの中で作り、共有の可変状態を持たない。
- * [S1.3.6-r2] 整数の j の Wigner 3j 記号 (j1 j2 j3 | m1 m2 m3) を、WIGXJPF の calc_3j_long_double で求める。
+ * 整数の j の Wigner 3j 記号 (j1 j2 j3 | m1 m2 m3) を、WIGXJPF の calc_3j_long_double で求める。
  * 半整数の j は扱わない。
  *
  * 非ゼロの必要条件 (満たさなければ計算せずに厳密な 0 を返す):
@@ -106,103 +81,27 @@ public:
         if(std::max({j1, j2, j3}) > kJMax)
             throw std::out_of_range("ThWigner3j::Compute: max(j1,j2,j3) > 2000.");
         return ComputeWigxjpf(j1, m1, j2, m2, j3, m3);
-// [ORIG]         //階乗が long double に収まらないときは対数で計算する
-// [ORIG]         if(J+1 > kFactMax) return ComputeLog(j1, m1, j2, m2, j3, m3);
-// [ORIG]         const FactTables &tb = Tables();
-// [ORIG]         const long double *F  = tb.f.data();
-// [ORIG]         const long double *SF = tb.sf.data();
-// [ORIG]         //--- (j1 j2 j3 | 0 0 0) の閉形式 (34.3.5) ---
-// [ORIG]         if(zero_m){
-// [ORIG]             const int g = J/2;
-// [ORIG]             const long double num[4] = { SF[J-2*j1], SF[J-2*j2], SF[J-2*j3], F[g] };
-// [ORIG]             const long double den[4] = { SF[J+1], F[g-j1], F[g-j2], F[g-j3] };
-// [ORIG]             const long double v = RatioOfProducts(num, 4, den, 4);
-// [ORIG]             return (g%2 == 0) ? v : -v;
-// [ORIG]         }
-// [ORIG]         //--- 対数前置因子 ---
-// [ORIG]         long double logPre = 0.5L * (
-// [ORIG]             LogFact(j1+j2-j3) + LogFact(j1-j2+j3) + LogFact(-j1+j2+j3)
-// [ORIG]             - LogFact(j1+j2+j3+1)
-// [ORIG]             + LogFact(j1+m1) + LogFact(j1-m1)
-// [ORIG]             + LogFact(j2+m2) + LogFact(j2-m2)
-// [ORIG]             + LogFact(j3+m3) + LogFact(j3-m3)
-// [ORIG]         );
-// [ORIG]         //--- ループ範囲 ---
-// [ORIG]         //各階乗の引数が非負になる条件から s の範囲を決定
-// [ORIG]         int s_min = std::max({0, j2-j3-m1, j1-j3+m2});
-// [ORIG]         int s_max = std::min({j1+j2-j3, j1-m1, j2+m2});
-// [ORIG]         if(s_max < s_min) return 0.0L;
-// [ORIG]         //--- Racah 和 ---
-// [ORIG]         long double sum = 0.0L;
-// [ORIG]         for(int s=s_min; s<=s_max; ++s){
-// [ORIG]             long double logDenom =
-// [ORIG]                 LogFact(s)
-// [ORIG]                 + LogFact(j1+j2-j3-s)
-// [ORIG]                 + LogFact(j1-m1-s)
-// [ORIG]                 + LogFact(j2+m2-s)
-// [ORIG]                 + LogFact(j3-j2+m1+s)
-// [ORIG]                 + LogFact(j3-j1-m2+s);
-// [ORIG]             long double term = std::exp(logPre - logDenom);
-// [ORIG]             sum += (s%2 == 0) ? term : -term;
-// [ORIG]         }
-// [ORIG]         //--- Racah 和 (34.2.4) ---
-// [ORIG]         //最初の項 |t_{s_min}| = Δ sqrt(Π(j±m)!) / [s! (j1+j2-j3-s)! (j1-m1-s)! (j2+m2-s)! (j3-j2+m1+s)! (j3-j1-m2+s)!]
-// [ORIG]         const long double num[9] = {
-// [ORIG]             SF[j1+j2-j3], SF[j1-j2+j3], SF[-j1+j2+j3],
-// [ORIG]             SF[j1+m1], SF[j1-m1], SF[j2+m2], SF[j2-m2], SF[j3+m3], SF[j3-m3] };
-// [ORIG]         const long double den[7] = {
-// [ORIG]             SF[J+1],
-// [ORIG]             F[s_min], F[j1+j2-j3-s_min], F[j1-m1-s_min], F[j2+m2-s_min],
-// [ORIG]             F[j3-j2+m1+s_min], F[j3-j1-m2+s_min] };
-// [ORIG]         long double t = RatioOfProducts(num, 9, den, 7);
-// [ORIG]         if(s_min%2 != 0) t = -t;
-// [ORIG]         long double sum = t;
-// [ORIG]         //続く項は項比 (34.2.6) を掛けて作る
-// [ORIG]         for(int s=s_min; s<s_max; ++s){
-// [ORIG]             const long double a = (long double)(j1+j2-j3-s) * (long double)(j1-m1-s) * (long double)(j2+m2-s);
-// [ORIG]             const long double b = (long double)(s+1) * (long double)(j3-j2+m1+s+1) * (long double)(j3-j1-m2+s+1);
-// [ORIG]             t = -t * a / b;
-// [ORIG]             sum += t;
-// [ORIG]         }
-// [ORIG]         //--- 全体の位相 (-1)^{j1-j2-m3} ---
-// [ORIG]         int parity = std::abs(j1-j2-m3) % 2;
-// [ORIG]         return (parity == 1) ? -sum : sum;
     }
 
 private:
-// [ORIG]     static long double LogFact(int n)
-// [ORIG]     {
-// [ORIG]         static std::vector<long double> table;
-// [ORIG]         if(n<0) throw std::invalid_argument("ThWigner3j::_LogFact: n < 0.");
-// [ORIG]         if((int)table.size() <= n){
-// [ORIG]             int old = (int)table.size();
-// [ORIG]             table.resize(n+1);
-// [ORIG]             if(old==0) { table[0] = 0.0L;  old=1; }
-// [ORIG]             for(int k=old; k<=n; ++k){
-// [ORIG]                 table[k] = table[k-1] + std::log((long double)k);
-// [ORIG]             }
-// [ORIG]         }
-// [ORIG]         return table[n];
-// [ORIG]     }
-
-    //! [S1.3.6-r2] 扱う j の上限
+    //扱う j の上限
     static constexpr int kJMax = 2000;
 
-    //! [S1.3.6-r2] WIGXJPF の階乗の表の状態 (プロセスで1つ)
+    //WIGXJPF の階乗テーブルの状態 (プロセスで1つ)
     struct WigxjpfTable{
         std::shared_mutex mtx;
         int maxJ = -1;      //表が覆う j の上限 (表の最大の階乗は 3*maxJ+1。wigxjpf.h L62)
         unsigned gen = 0;   //表を作り直した回数
     };
 
-    //! クラスの中で定義した関数の static なので、すべての翻訳単位で1つになる
+    //クラスの中で定義した関数の static なので、すべての翻訳単位で1つになる
     static WigxjpfTable& WTable()
     {
         static WigxjpfTable t;
         return t;
     }
 
-    //! [S1.3.6-r2] WIGXJPF の作業配列 (スレッドごとに1つ)
+    //WIGXJPF の作業配列 (スレッドごとに1つ)
     struct WigxjpfTemp{
         wigxjpf_temp *p = nullptr;
         unsigned gen = 0;   //作ったときの表の gen
@@ -215,8 +114,8 @@ private:
         return t;
     }
 
-    /*!
-     * [S1.3.6-r2] 選択則を満たす組を WIGXJPF の calc_3j_long_double で計算する。
+    /*
+     * 選択則を満たす組を WIGXJPF の calc_3j_long_double で計算する。
      * 表と作業配列が足りなければ作り直す。max(j1,j2,j3) <= kJMax は呼び出し側が保証する。
      */
     static long double ComputeWigxjpf(

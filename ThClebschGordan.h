@@ -9,7 +9,7 @@
  * @file ThClebschGordan.h
  * @brief Gaunt 係数 (DLMF 34.3.22)。Header-only.
  *
- * 定義 (DLMF 34.3.22。§34.3(vii) は右辺を Gaunt coefficient と呼ぶ):
+ * 定義 (DLMF 34.3.22):
  *   G(l1,m1,l2,m2,l3,m3) = ∫ Y_{l1,m1} Y_{l2,m2} Y_{l3,m3} dΩ      (どの Y にも共役を付けない)
  *     = sqrt( (2l1+1)(2l2+1)(2l3+1) / (4π) ) (l1 l2 l3 | 0 0 0) (l1 l2 l3 | m1 m2 m3)
  *   (j1 j2 j3 | m1 m2 m3) は Wigner 3j 記号 (ThWigner3j::Compute、DLMF 34.2.4)。

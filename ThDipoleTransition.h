@@ -12,11 +12,16 @@
  *   終状態の SH 係数 c_{l',m'} (選択則) と、放出角度分布.
  *
  * 選択則 (双極子遷移行列要素の角度成分):
- *   <Y_{l'm'}| H_rad |Y_{lm}> = Σ_q δ_{m',m+q} ε_q c^1(l',m',l,m)
- *   c^1 は Gaunt 係数 c^1(l',m',l,m) = sqrt(4π/3) ∫ Y_{l'm'}^* Y_{1,m'-m} Y_{lm} dΩ
+ * [ORIG]  *   <Y_{l'm'}| H_rad |Y_{lm}> = Σ_q δ_{m',m+q} ε_q c^1(l',m',l,m)
+ * [ORIG]  *   c^1 は Gaunt 係数 c^1(l',m',l,m) = sqrt(4π/3) ∫ Y_{l'm'}^* Y_{1,m'-m} Y_{lm} dΩ
+ *   [S1.3.5] MultipleScattering.tex (2026-12-11 の版) の節 "放出波の角度分布と双極子遷移行列要素" の記号で書く.
+ *   <Y_{l'm'}| ε^·r^ |Y_{lm}> = Σ_μ δ_{m',m+μ} ε_μ c^1(l,m,l',m')      (L3136 の右辺に δ_{m',m+μ} を補った形)
+ *   c^1 は Gaunt 係数 c^1(l,m,l',m') = sqrt(4π/3) ∫ Y_{lm} Y_{1μ} Y_{l'm'}^* dΩ,  μ = m'-m      (L3114)
  *   ε_q は下の偏光球面成分 (ThLightPolarization の展開係数) で、L3059 の ε_μ と同じ量である。
  *   このとき ε^·r^ = sqrt(4π/3) Σ_q ε_q Y_{1q} が成り立つ.
- *   Wigner-3j から delta_l = +/-1, m' = m + q が自動的に課される.
+ * [ORIG]  *   Wigner-3j から delta_l = +/-1, m' = m + q が自動的に課される.
+ *   SelectionRule は展開 (ε^·r^) Y_{lm} = Σ_{l'=l±1} Σ_μ ε_μ c^1(l,m,l',m+μ) Y_{l',m+μ} の係数を、
+ *   終状態の (l', m+μ) に足し込む. c^1 は Gaunt() が閉形式で返し、l' = l±1, |m'-m| <= 1 以外では厳密な 0 を返す.
  *
  * 偏光球面成分:
  *   ε_{-1} = (Ex + iEy)/sqrt(2),  ε_0 = Ez,  ε_{+1} = (-Ex + iEy)/sqrt(2)
@@ -32,7 +37,8 @@
  *   ThCoeffSH            (ThCoeffSH.h)            — (l,m) 係数コンテナ
  *   ThLightPolarization  (ThLightPolarization.h)  — 偏光（photon.GetE(q,index)）
  * [ORIG]  *   ThGauntCoeff         (ThGauntCoeff.h)         — Gaunt 係数
- *   ThClebschGordan      (ThClebschGordan.h)      — Gaunt 係数 ([S1.3.6-r2] c^1 は C1() で作る)
+ * [ORIG]  *   ThClebschGordan      (ThClebschGordan.h)      — Gaunt 係数 ([S1.3.6-r2] c^1 は C1() で作る)
+ *   ([S1.3.5] c^1 は本クラスの Gaunt() が閉形式で作る. ThClebschGordan と ThWigner3j (WIGXJPF) は使わない)
  *   ThSphericalHarmonics (th_spherical_harmonics.h) — 球面調和関数・波動関数評価
  *
  * 出力グリッド（ProjectToAngular）:
@@ -47,7 +53,7 @@
 #include "th_spherical_harmonics.h"
 #include "ThCoeffSH.h"
 #include "ThLightPolarization.h"
-#include "ThClebschGordan.h"
+// [ORIG] #include "ThClebschGordan.h"
 
 #include <complex>
 #include <vector>
@@ -61,6 +67,55 @@
 class ThDipoleTransition
 {
 public:
+    /*!
+     * \brief [S1.3.5] 双極子遷移の Gaunt 係数 c^1(l,m,l',m') を閉形式で返す (MultipleScattering.tex L3114).
+     *
+     *   c^1(l,m,l',m') = sqrt(4π/3) ∫ Y_{lm} Y_{1μ} Y_{l'm'}^* dΩ,   μ = m' - m
+     *                  = (-1)^{m'} sqrt(4π/3) G(l,m,1,μ,l',-m')     (G は DLMF 34.3.22. ThClebschGordan::Gaunt とは別の量)
+     *                  = <l'm'| r^_μ |lm>,   r^_0 = cosθ,  r^_{±1} = ∓ sinθ e^{±iφ} / sqrt(2)
+     *
+     * 引数の順は TeX のとおり、始状態 (li, mi)、終状態 (lf, mf) である.
+     * 0 でないのは lf = li±1、|mf - mi| <= 1 のときだけで、次の4式で計算する (l = li, m = mi).
+     *   lf = l+1, μ = 0  :   sqrt( (l+m+1)(l-m+1) / ((2l+1)(2l+3)) )        (L3122)
+     *   lf = l+1, μ = ±1 :   sqrt( (l±m+1)(l±m+2) / (2(2l+1)(2l+3)) )       (L3123)
+     *   lf = l-1, μ = 0  :   sqrt( (l+m)(l-m) / ((2l-1)(2l+1)) )             (L3129)
+     *   lf = l-1, μ = ±1 :  -sqrt( (l∓m)(l∓m-1) / (2(2l-1)(2l+1)) )          (L3130)
+     * 4式は cosθ Y_{lm} と sinθ e^{±iφ} Y_{lm} を Y_{l±1} で展開する3項漸化式の係数である.
+     * 行番号は 2026-12-11 15:54 の版である.
+     *
+     * 負号: 2026-12-11 15:35 の版の L3130 は負号を欠いていた (15:54 の版で直された). L3108 の G の式は (-1)^m を持ち、
+     *   m' = m±1 なので、c^1 にすると (-1)^{m'} (-1)^m = -1 が残る.
+     *   負号は、L3108 の G の式、TeX の C_{+1} の表 (行 (0,0)、列 (1,-1) が -sqrt(5)/sqrt(15) = -1/sqrt(3))、
+     *   旧 C1() (WIGXJPF の 3j 記号による値) と一致する.
+     *
+     * 数値: 分子と分母は整数の積で、long double (仮数64ビット) で厳密に作る (li < 2^20 で積は 2^64 未満).
+     *   丸めは除算1回と sqrt 1回だけである. 1要素の手間は l に依らない.
+     *   厳密値 (DLMF 34.2.4 と 34.3.22 の有理数計算) に対する相対誤差の最大は、li <= 100 の全 60,603 要素で
+     *   7.81e-20、li <= 2000 の無作為な 10,000 要素で 7.87e-20 (Photoionization S1.3.5 の検査 E2).
+     *   SelectionRule は各値を1回しか使わないので、表は持たない.
+     *
+     * \return c^1(li,mi,lf,mf). 引数が範囲外 (li<0, lf<0, |mi|>li, |mf|>lf) か、選択則で禁じられる組では厳密な 0
+     */
+    static long double Gaunt(int li, int mi, int lf, int mf)
+    {
+        if(li<0 || lf<0) return 0.0L;
+        if(std::abs(mi)>li || std::abs(mf)>lf) return 0.0L;
+        const int mu = mf - mi;
+        if(mu<-1 || mu>1) return 0.0L;
+        const long double l = static_cast<long double>(li);
+        const long double m = static_cast<long double>(mi);
+        const long double s = static_cast<long double>(mu);
+        if(lf == li+1){
+            if(mu == 0) return std::sqrt( ((l+m+1.0L)*(l-m+1.0L)) / ((2.0L*l+1.0L)*(2.0L*l+3.0L)) );
+            return std::sqrt( ((l+s*m+1.0L)*(l+s*m+2.0L)) / (2.0L*(2.0L*l+1.0L)*(2.0L*l+3.0L)) );
+        }
+        if(lf == li-1){
+            if(mu == 0) return std::sqrt( ((l+m)*(l-m)) / ((2.0L*l-1.0L)*(2.0L*l+1.0L)) );
+            return -std::sqrt( ((l-s*m)*(l-s*m-1.0L)) / (2.0L*(2.0L*l-1.0L)*(2.0L*l+1.0L)) );
+        }
+        return 0.0L;
+    }
+
     /*!
      * \brief 双極子選択則。l_plus1 / l_minus1 で l'=l±1 チャネルを選択し、
      *        終状態SH係数 c_{l',m'} をコヒーレントに合算する。
@@ -91,7 +146,8 @@ public:
                         const int lf = li + 1;
                         if(std::abs(mf) <= lf){
 // [ORIG]                             const long double gaunt = ThGauntCoeff::GauntDipole(lf, mf, li, mi, 1);
-                            const long double gaunt = C1(lf, mf, li, mi);
+// [ORIG]                             const long double gaunt = C1(lf, mf, li, mi);
+                            const long double gaunt = Gaunt(li, mi, lf, mf);
                             final_state(lf, mf) += init * eps * gaunt;
                         }
                     }
@@ -100,7 +156,8 @@ public:
                         const long lf = li - 1;
                         if(lf>=0 && std::abs(mf)<=lf){
 // [ORIG]                             const long double gaunt = ThGauntCoeff::GauntDipole(static_cast<int>(lf), mf, li, mi, 1);
-                            const long double gaunt = C1(static_cast<int>(lf), mf, li, mi);
+// [ORIG]                             const long double gaunt = C1(static_cast<int>(lf), mf, li, mi);
+                            const long double gaunt = Gaunt(li, mi, static_cast<int>(lf), mf);
                             final_state(lf, mf) += init * eps * gaunt;
                         }
                     }
@@ -197,18 +254,19 @@ public:
     }
 
 private:
-    /*!
-     * [S1.3.6-r2] 双極子の Gaunt 係数 (Goldberg 形式。ThClebschGordan.h の doc)
-     *   c^1(l',m',l,m) = sqrt(4π/3) ∫ Y*_{l'm'} Y_{1,m'-m} Y_{lm} dΩ
-     *                  = sqrt(4π/3) (-1)^{m'} G(l',-m',1,m'-m,l,m)     (G は ThClebschGordan::Gaunt)
-     * 削除された ThGauntCoeff::GauntDipole(l',m',l,m,1) と同じ 3j 記号を呼び、同じ順で掛ける。
-     */
-    static long double C1(int lf, int mf, int li, int mi)
-    {
-        const long double pi = std::acos(-1.0L);
-        const long double sgn = (std::abs(mf)%2 == 0) ? 1.0L : -1.0L;
-        return std::sqrt(4.0L*pi / 3.0L) * (sgn * ThClebschGordan::Gaunt(lf, -mf, 1, mf-mi, li, mi));
-    }
+// [ORIG]     /*!
+// [ORIG]      * [S1.3.6-r2] 双極子の Gaunt 係数 (Goldberg 形式。ThClebschGordan.h の doc)
+// [ORIG]      *   c^1(l',m',l,m) = sqrt(4π/3) ∫ Y*_{l'm'} Y_{1,m'-m} Y_{lm} dΩ
+// [ORIG]      *                  = sqrt(4π/3) (-1)^{m'} G(l',-m',1,m'-m,l,m)     (G は ThClebschGordan::Gaunt)
+// [ORIG]      * 削除された ThGauntCoeff::GauntDipole(l',m',l,m,1) と同じ 3j 記号を呼び、同じ順で掛ける。
+// [ORIG]      */
+// [ORIG]     static long double C1(int lf, int mf, int li, int mi)
+// [ORIG]     {
+// [ORIG]         const long double pi = std::acos(-1.0L);
+// [ORIG]         const long double sgn = (std::abs(mf)%2 == 0) ? 1.0L : -1.0L;
+// [ORIG]         return std::sqrt(4.0L*pi / 3.0L) * (sgn * ThClebschGordan::Gaunt(lf, -mf, 1, mf-mi, li, mi));
+// [ORIG]     }
+    // [S1.3.5] c^1 は public の Gaunt() が閉形式で返す. 旧 C1() は上にコメントとして残した.
 };
 
 
