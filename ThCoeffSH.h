@@ -14,14 +14,14 @@
  * 各 (l, m) に対応したインデックスで格納する。
  * 最大次数 lmax を指定すると l = 0 から lmax までを扱い、
  * 配列長は (lmax+1)^2 になる。lmax = -1 は空状態を表す。
- * @tparam T 係数の型（例: double, std::complex<double>）
+ * @tparam T 係数の型（例: double, std::complex<double>)
  */
 template<typename T>
 class ThCoeffSH
 {
 private:    
     long lmax_;  //最大次数
-    T* arr;  //係数配列（長さ size_l*2）
+    T* arr;  //係数配列 (長さ size_l*2)
     bool BFastReturn;
 
     /**

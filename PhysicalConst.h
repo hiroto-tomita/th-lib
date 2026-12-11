@@ -34,7 +34,6 @@
  * これらは、選択の根拠を書ける場所 (使う側のヘッダ) に置く。所在は次である。
  *
  *   ThRadialWaveFunction.h  scf_r_min_bohr, scf_r_max_bohr, scf_points (SCF 格子の選択)
- * [ORIG]  *   ThFinalStateRadial.h  kScfRMinBohr, kScfRMaxBohr, kScfPoints (SCF 格子の選択)
  *   ThXalphaPotential.h   kAlphaSlater, kAlphaGaspar, kAlphaEmpirical (モデルの係数)
  *                         kGridRMinMax, kGridRMaxMin (格子への要求)
  *   ThRadialBoundState.h  kDecayCut (打ち切り)
@@ -97,19 +96,6 @@ inline constexpr long double bohr_to_angst = 0.529177210903L;
  *  一般則ではない。x = 1 + i * 1e-7 を走査すると A != B になる x はすぐ見つかる
  *  (i = 1, 2, 3 など) 。式を変える場合は測り直すこと。
  *
- * [ORIG] *  式を 1.0 / static_cast<double>(x) の形に固定するのは、S7a 以前に
- * [ORIG] *  ThMultipleScattering が持っていた式と字面が同一だからである。cnst への移設が
- * [ORIG] *  値を保つことが、測定ではなく字面から従う。
- * [ORIG] *  この2定数については、long double で逆数を取ってから double へ落としても
- * [ORIG] *  結果は変わらない。実測 (コンパイル時の定数畳み込みと volatile 経由の実行時
- * [ORIG] *  評価の双方) で bohr が 3ffe3c5175faa1ce、hartree が 3fa2d0cea1ca09c4 と
- * [ORIG] *  全ビット一致する。ただしこれはこの2つの値の性質であって一般則ではない。
- * [ORIG] *  x = 1 + i * 1e-7 を走査すると A != B になる x はすぐ見つかる。式を変える
- * [ORIG] *  場合は測り直すこと。
- *
- * [ORIG] *  ThMultipleScattering と ThMspeaStage1 は double で計算する。逆数を long double
- * [ORIG] *  で取ってから double へ落とすと、double へ落としてから逆数を取る場合と 1 ulp
- * [ORIG] *  違う。後者を採り、式と型を上の2定数から独立に固定する。
  */
 //! 1 Angstrom あたりの Bohr の個数。r_bohr = r_angst * bohr_per_angstrom
 // [ORIG] //! 1 Bohr あたりの Angstrom の逆数。r_bohr = r_angst * bohr_per_angstrom

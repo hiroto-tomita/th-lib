@@ -26,18 +26,18 @@ private:
 protected:
     /**
      * @brief 指定された球面座標における実形SHの基底関数の値を計算する。
-     *        コストの高いθ依存部分(正規化Legendre陪多項式)を全ての(l,m)について一括計算し、
-     *        その結果を再利用して φ 依存部を乗じることで全成分を効率的に算出。
+     *        コストの高い theta 依存部分 (正規化Legendre陪多項式) を全ての (l,m) について一括計算し、
+     *        その結果を再利用して phi 依存部を乗じることで全成分を効率的に算出。
      * @param out_cos 計算されたコサイン成分の値を格納する行列
      * @param out_sin 計算されたサイン成分の値を格納する行列
      * @param lmax 計算する球面調和関数の最大次数
-     * @param theta_rad 球面座標の極角θ (radians)
-     * @param phi_rad 球面座標の方位角φ (radians)
+     * @param theta_rad 球面座標の極角 (radians)
+     * @param phi_rad 球面座標の方位角 (radians)
      */
     void MapRealSphericalHarmonics(
         TmLDoubleMatrix &out_cos,
         TmLDoubleMatrix &out_sin,
-        long lmax,
+        int lmax,
         long double theta_rad,
         long double phi_rad )
     {
@@ -50,16 +50,13 @@ protected:
             sh.GetLTheta(table_Plm, lmax, theta_rad);
             long double coeff = 1.0L / std::sqrt(2.0L*pi);
             long double sqrt2 = std::sqrt(2.0L);
-            for(int l=0; l<=lmax; l++)
-            {
+            for(int l=0; l<=lmax; l++){
                 out_cos(l,0) = table_Plm(l,0) * coeff;
             }
-            for(long m=1; m<=lmax; m++)
-            {
+            for(int m=1; m<=lmax; m++){
                 long double cs = std::cos((long double)m * phi_rad);
                 long double ss = std::sin((long double)m * phi_rad);
-                for(long l=m; l<=lmax; l++)
-                {
+                for(int l=m; l<=lmax; l++){
                     out_cos(l,m) =  sqrt2 * table_Plm(l,m) * coeff * cs;
                     out_sin(l,m) = -sqrt2 * table_Plm(l,m) * coeff * ss;
                 }
@@ -96,14 +93,11 @@ protected:
             TmConvertEquidistantCylindricalMap cecm;
             TmSphericalMappingConvert *pcm;
             //Select Map Converter based on projection
-            if(projection==SPHERICAL_MAP_NAME_AZIMUTHAL_EQUIDISTANT)
-            {
+            if(projection==SPHERICAL_MAP_NAME_AZIMUTHAL_EQUIDISTANT){
                 pcm = &caem;
-            }else if(projection==SPHERICAL_MAP_NAME_EQUIDISTANT_CYLINDRICAL)
-            {
+            } else if(projection==SPHERICAL_MAP_NAME_EQUIDISTANT_CYLINDRICAL){
                 pcm = &cecm;
-            }else
-            {
+            } else{
                 throw(std::runtime_error("Mapping type is not supported."));
             }
             //Initialize Output Matrices
@@ -118,8 +112,7 @@ protected:
             long double *p_img    = in_hologram.GetContentPointer();
             const long psize = in_hologram.GetContentPointerSize();
             //Loop through each pixel of the image
-            for(long idx=0; idx<psize; idx++)
-            {
+            for(int idx=0; idx<psize; idx++){
                 if(p_img[idx]==0.0L) continue;
                 //1次元インデックスから2次元座標 (pixx, pixy) を復元
                 long pixx = idx % imgSizeX;
@@ -161,7 +154,7 @@ public:
     }
 
     /**
-     * @brief 実SHの展開係数から球面投影図を合成（逆変換）。
+     * @brief 実SHの展開係数から球面投影図を合成 (逆変換).
      *        各ピクセルに対応する球面座標を算出し、
      *        全基底 Y_lm と係数の積の和をピクセル値として書き込む。
      * @param out_hologram    合成された球面投影図

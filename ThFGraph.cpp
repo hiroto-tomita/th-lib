@@ -30,9 +30,9 @@
 #include <QFileDialog>
 #include <QFile>
 #include <QTextStream>
-#include <QFileInfo>     // [Photoionization S1.3.1] 既存ファイルの確認 (SaveAsCSV)
-#include <QMessageBox>   // [Photoionization S1.3.1] 上書きの確認と書き出しの失敗の警告
-#include <QStringList>   // [Photoionization S1.3.1]
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QStringList>
 #include <QtPrintSupport/QPrinter>
 #include <QPageSize>
 
@@ -48,7 +48,7 @@
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
-#include <limits>   // [MODIFIED 2026-06-17] std::numeric_limits (NaN / 正値最小の探索)
+#include <limits>
 
 // ---------------------------------------------------------------------------
 // Construction
@@ -158,84 +158,76 @@ bool ThFGraph::eventFilter(QObject *watched, QEvent *event)
     // Only handle events from our viewport (where Qt delivers mouse events for QGraphicsView)
     if(watched != viewport_) return QObject::eventFilter(watched, event);
 
-    switch(event->type())
-    {
-    case QEvent::MouseButtonPress:
-    {
-        auto *me = static_cast<QMouseEvent *>(event);
-        if(me->button() == Qt::RightButton){
-            // Right-click: show context menu (replaces QEvent::ContextMenu which
-            // would be swallowed by QGraphicsView's scene machinery)
-            ShowContextMenu(me->globalPosition().toPoint());
-            return true;
+    switch(event->type()){
+        case QEvent::MouseButtonPress:
+        {
+            auto *me = static_cast<QMouseEvent *>(event);
+            if(me->button() == Qt::RightButton){
+                // Right-click: show context menu (replaces QEvent::ContextMenu which
+                // would be swallowed by QGraphicsView's scene machinery)
+                ShowContextMenu(me->globalPosition().toPoint());
+                return true;
+            }
+            if(me->button() == Qt::LeftButton){
+                // Begin rubber-band drag: record scene-coordinate start position
+                QPointF sp = view_->mapToScene(me->pos());
+                dragX0_ = dragX1_ = static_cast<int>(sp.x());
+                dragY0_ = dragY1_ = static_cast<int>(sp.y());
+                dragActive_ = true;
+            }
+            break;
         }
-        if(me->button() == Qt::LeftButton){
-            // Begin rubber-band drag: record scene-coordinate start position
-            QPointF sp = view_->mapToScene(me->pos());
-            dragX0_ = dragX1_ = static_cast<int>(sp.x());
-            dragY0_ = dragY1_ = static_cast<int>(sp.y());
-            dragActive_ = true;
+        case QEvent::MouseMove:
+        {
+            auto *me = static_cast<QMouseEvent *>(event);
+            if(dragActive_ && (me->buttons() & Qt::LeftButton)){
+                QPointF sp = view_->mapToScene(me->pos());
+                dragX1_ = static_cast<int>(sp.x());
+                dragY1_ = static_cast<int>(sp.y());
+                UpdateRubberBand();
+            } else if(!(me->buttons() & Qt::LeftButton)){
+                // Button released outside the window — cancel drag
+                if(dragActive_){
+                    dragActive_ = false;
+                    ClearRubberBand();
+                }
+            }
+            break;
         }
-        break;
-    }
-
-    case QEvent::MouseMove:
-    {
-        auto *me = static_cast<QMouseEvent *>(event);
-        if(dragActive_ && (me->buttons() & Qt::LeftButton)){
-            QPointF sp = view_->mapToScene(me->pos());
-            dragX1_ = static_cast<int>(sp.x());
-            dragY1_ = static_cast<int>(sp.y());
-            UpdateRubberBand();
-        } else if(!(me->buttons() & Qt::LeftButton)){
-            // Button released outside the window — cancel drag
-            if(dragActive_){
+        case QEvent::MouseButtonRelease:
+        {
+            auto *me = static_cast<QMouseEvent *>(event);
+            if(me->button() == Qt::LeftButton && dragActive_){
+                QPointF sp = view_->mapToScene(me->pos());
+                dragX1_ = static_cast<int>(sp.x());
+                dragY1_ = static_cast<int>(sp.y());
                 dragActive_ = false;
+                if(dragX0_ != dragX1_ && dragY0_ != dragY1_){
+                    ApplyDragZoom();
+                }
                 ClearRubberBand();
             }
+            break;
         }
-        break;
-    }
-
-    case QEvent::MouseButtonRelease:
-    {
-        auto *me = static_cast<QMouseEvent *>(event);
-        if(me->button() == Qt::LeftButton && dragActive_){
-            QPointF sp = view_->mapToScene(me->pos());
-            dragX1_ = static_cast<int>(sp.x());
-            dragY1_ = static_cast<int>(sp.y());
-            dragActive_ = false;
-            if(dragX0_ != dragX1_ && dragY0_ != dragY1_){
-                ApplyDragZoom();
+        case QEvent::MouseButtonDblClick:
+        {
+            auto *me = static_cast<QMouseEvent *>(event);
+            if(me->button() == Qt::LeftButton){
+                dragActive_ = false;
+                ClearRubberBand();
+                AutoScale();
+                return true;
             }
-            ClearRubberBand();
+            break;
         }
-        break;
-    }
-
-    case QEvent::MouseButtonDblClick:
-    {
-        auto *me = static_cast<QMouseEvent *>(event);
-        if(me->button() == Qt::LeftButton){
-            dragActive_ = false;
-            ClearRubberBand();
-            AutoScale();
-            return true;
+        case QEvent::Resize:
+        {
+            UpdateAll();
+            break;
         }
-        break;
+        default:
+            break;
     }
-
-    // [MODIFIED 2026-06-17] ビューのリサイズで自動再描画（手動 UpdateAll 不要に）
-    case QEvent::Resize:
-    {
-        UpdateAll();
-        break;
-    }
-
-    default:
-        break;
-    }
-
     return QObject::eventFilter(watched, event);
 }
 
@@ -243,7 +235,7 @@ bool ThFGraph::eventFilter(QObject *watched, QEvent *event)
 // Drawing helpers — static utilities
 // ---------------------------------------------------------------------------
 
-//   引数はデータ空間。非正値（log 時）は NaN を返し、呼び出し側がセグメント分割で扱う。
+//   引数はデータ空間。非正値 (log 時) は NaN を返し、呼び出し側がセグメント分割で扱う。
 double ThFGraph::toScrX(double x, double xMin, double xMax, int left, int right, bool log)
 {
     if(log){
@@ -270,7 +262,7 @@ double ThFGraph::toScrY(double y, double yMin, double yMax, int top, int bottom,
     return bottom - (y - yMin) / (yMax - yMin) * (bottom - top);
 }
 
-//各ディケード 10^k を主目盛りとし、2×10^k, 5×10^k をマイナー目盛りとして加える。
+//各ディケード 10^k を主目盛りとし、2*10^k, 5*10^k をマイナー目盛りとして加える。
 void ThFGraph::logTicks(double vmin, double vmax, std::vector<double> &ticks)
 {
     ticks.clear();
@@ -452,9 +444,11 @@ void ThFGraph::Draw1D(int W, int H)
             logTicks(yMin, yMax, yticks);
         } else {
             double tmY; tickParams(yMax - yMin, tmY);
-            if(tmY > 0)
-                for(double vy = std::floor(yMin / tmY) * tmY; vy <= yMax + tmY * 0.5; vy += tmY)
+            if(tmY > 0){
+                for(double vy = std::floor(yMin/tmY)*tmY; vy <= yMax + tmY * 0.5; vy += tmY){
                     yticks.push_back(vy);
+                }
+            }
         }
         for(double vy : yticks){
             int py = static_cast<int>(toScrY(vy, yMin, yMax, top, bottom, yLog_));

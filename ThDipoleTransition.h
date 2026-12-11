@@ -1,34 +1,25 @@
 /*!
  * \file ThDipoleTransition.h
- * \brief 光電子角度分布の計算（双極子選択則 + (θ,φ)投影）。Header-only.
+ * \brief 光電子角度分布の計算 (双極子選択則 + 球面投影). Header-only.
  *
- * TMSP62 設計に倣って責務を分離:
- *   - 選択則のみを本クラスが担当（TmDipoleTransition::SelectionRule 相当）。
- *   - [S4b 2026-08-10] 位相シフト δ_l の計算は ThPhaseShift.h に置く。
- *     終状態 SH 係数への位相因子の適用は本クラスの ApplyPhaseShift() が担う。
+ * 責務を分離:
+ *   - 選択則のみを本クラスが担当 (TmDipoleTransition::SelectionRule 相当).
+ *   - 終状態 SH 係数への位相因子の適用は本クラスの ApplyPhaseShift() が担う。
  *     選択則の直後に掛ける操作であり、選択則と同じ (l',m') 空間の上で閉じるため。
- *   - [ORIG]   - 位相シフト δ_l の計算・適用は ThElectronScattering.h に分離。
- *   - (θ,φ) 投影は ProjectToAngular() で別メソッド化（ThSphericalHarmonics::GetWaveFunction 利用）。
+ *   - 球面投影は ProjectToAngular() で別メソッド化 (ThSphericalHarmonics::GetWaveFunction 利用).
  *
  * 計算する物理量:
- *   終状態 SH 係数 c_{l',m'}（選択則）と、放出角度分布 I(k̂) = |ψ(k̂)|²（投影）。
- *   ψ(k̂) = Σ_{l',m'} c_{l',m'} Y_{l'}^{m'}(θ,φ),  (radial matrix element = 1)
+ *   終状態の SH 係数 c_{l',m'} (選択則) と、放出角度分布.
  *
- * 選択則（双極子遷移行列要素の角度成分）:
- * [ORIG]  *   c_{l',m'} += Σ_{m,q: m+q=m'} n(m) · ε_q · G(l',m';1,q;l,m)
- * [ORIG]  *   G は Gaunt 係数 = ∫ Y_{l'}^{m'*} Y_1^{q} Y_l^{m} dΩ（ThGauntCoeff::Gaunt）。
- *   c_{l',m'} += Σ_{m,q: m+q=m'} n(m) · ε_q · c^1(l',m',l,m)
- *   すなわち c_{l',m'} = Σ_m n(m) <Y_{l'm'}| ε^·r^ |Y_{lm}> であり、角度部分の行列要素は
- *     <Y_{l'm'}| ε^·r^ |Y_{lm}> = Σ_q δ_{m',m+q} ε_q c^1(l',m',l,m)
- *   である (MultipleScattering.tex L3084、MS:eq:PED_MatrixElement_0。行番号は 2026-12-06 00:23:06 の版)。
+ * 選択則 (双極子遷移行列要素の角度成分):
+ *   <Y_{l'm'}| H_rad |Y_{lm}> = Σ_q δ_{m',m+q} ε_q c^1(l',m',l,m)
  *   c^1 は Gaunt 係数 c^1(l',m',l,m) = sqrt(4π/3) ∫ Y_{l'm'}^* Y_{1,m'-m} Y_{lm} dΩ
- *   (L3088、ThGauntCoeff::GauntDipole(l',m',l,m,1))。
  *   ε_q は下の偏光球面成分 (ThLightPolarization の展開係数) で、L3059 の ε_μ と同じ量である。
- *   このとき ε^·r^ = sqrt(4π/3) Σ_q ε_q Y_{1q} が成り立つ (L3067、MS:eq:PolarizationOperator_0)。
- *   Wigner-3j から Δl=±1, m'=m+q が自動的に課される。
+ *   このとき ε^·r^ = sqrt(4π/3) Σ_q ε_q Y_{1q} が成り立つ.
+ *   Wigner-3j から delta_l = +/-1, m' = m + q が自動的に課される.
  *
- * 偏光球面成分（ThLightPolarization と同一規約）:
- *   ε_{-1} = (1/√2)(Ex + iEy),  ε_0 = Ez,  ε_{+1} = (1/√2)(-Ex + iEy)
+ * 偏光球面成分:
+ *   ε_{-1} = (Ex + iEy)/sqrt(2),  ε_0 = Ez,  ε_{+1} = (-Ex + iEy)/sqrt(2)
  *
  * データフロー:
  *   初期状態 ThCoeffSH(shell l)
@@ -52,7 +43,6 @@
 #ifndef TH_DIPOLE_TRANSITION_H
 #define TH_DIPOLE_TRANSITION_H
 
-#include "ThGauntCoeff.h"
 #include "th_spherical_harmonics.h"
 #include "ThCoeffSH.h"
 #include "ThLightPolarization.h"
@@ -65,17 +55,17 @@
 
 #include "PhysicalConst.h"
 
-// 選択則 + 位相因子の適用 + (theta, phi)投影 (delta_l の計算は ThPhaseShift へ分離)
+// 選択則 + 位相因子の適用 + 球面投影 (delta_l の計算は ThPhaseShift へ分離)
 class ThDipoleTransition
 {
 public:
     /*!
      * \brief 双極子選択則。l_plus1 / l_minus1 で l'=l±1 チャネルを選択し、
      *        終状態SH係数 c_{l',m'} をコヒーレントに合算する。
-     * \param final_state   出力: 終状態SH係数（内部で lmax+1 に初期化）
-     * \param initial_state 初期状態SH係数 n(l,m)
-     * \param photon        偏光（photon.GetE(q, idx_photon)）
-     * \param idx_photon    光コンポーネント番号（非偏光で 0 or 1）
+     * \param final_state   out: 終状態SH展開係数 (内部で lmax+1 に初期化)
+     * \param initial_state 始状態SH展開係数
+     * \param photon        偏光 (photon.GetE(q, idx_photon))
+     * \param idx_photon    光コンポーネント番号 (非偏光で 0 or 1)
      * \param l_plus1     true なら l'=l+1 チャネルを含める
      * \param l_minus1    true なら l'=l-1 チャネルを含める
      */
@@ -98,7 +88,6 @@ public:
                     if(l_plus1){
                         const int lf = li + 1;
                         if(std::abs(mf) <= lf){
-// [ORIG]                             const long double gaunt = ThGauntCoeff::Gaunt(lf, mf, 1, me, li, mi);
                             const long double gaunt = ThGauntCoeff::GauntDipole(lf, mf, li, mi, 1);
                             final_state(lf, mf) += init * eps * gaunt;
                         }
@@ -107,9 +96,6 @@ public:
                     if(l_minus1){
                         const long lf = li - 1;
                         if(lf>=0 && std::abs(mf)<=lf){
-// [ORIG]                             const long double gaunt = ThGauntCoeff::Gaunt(
-// [ORIG]                                 static_cast<int>(lf), static_cast<int>(mf), 1, me,
-// [ORIG]                                 static_cast<int>(li), static_cast<int>(mi));
                             const long double gaunt = ThGauntCoeff::GauntDipole(static_cast<int>(lf), mf, li, mi, 1);
                             final_state(lf, mf) += init * eps * gaunt;
                         }
